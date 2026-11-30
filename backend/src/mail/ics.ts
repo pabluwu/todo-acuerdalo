@@ -2,6 +2,10 @@
  * Generador mínimo de invitaciones iCalendar (RFC 5545) para los correos de eventos.
  * Solo se incluyen usuarios internos como ATTENDEE: los contactos externos nunca
  * aparecen, así ningún cliente de calendario les envía nada.
+ *
+ * Única excepción: el cliente de una cita externa (origin 'external'). Su invitación se arma
+ * aparte (NotificationsService, handlers appointment.*) con él como único ATTENDEE y el mismo UID
+ * del evento, para que su calendario se actualice al cancelarla. Nunca se mezcla con la de los usuarios.
  */
 
 export type IcsMethod = 'REQUEST' | 'CANCEL';

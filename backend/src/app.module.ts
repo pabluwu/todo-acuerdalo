@@ -5,6 +5,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
 import { JwtModule } from '@nestjs/jwt';
 import { ScheduleModule } from '@nestjs/schedule';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AppointmentsModule } from './appointments/appointments.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { AuditInterceptor } from './common/audit.interceptor';
@@ -57,6 +58,7 @@ import { UsersModule } from './users/users.module';
     NotesModule,
     ClientsModule,
     PublicationsModule,
+    AppointmentsModule,
     SchedulerModule,
   ],
   controllers: [HealthController],

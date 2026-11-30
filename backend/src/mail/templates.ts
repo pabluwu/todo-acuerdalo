@@ -336,3 +336,54 @@ export function publicationEmail(
     html: layout(c.heading, `<p style="font-size:14px;line-height:1.6">${c.text}</p>`, { url: publicationUrl(appUrl, pub.id), text: 'Abrir publicación' }),
   };
 }
+
+// ---- Citas ----
+
+interface AppointmentMailInfo {
+  clientName: string;
+  when: string;
+}
+
+// Los tres correos al cliente son la única excepción a "los contactos externos no reciben correos"
+// y solo se envían para citas con origin 'external'. No llevan enlaces: el cliente no tiene acceso a la app.
+export function appointmentRequestedClientEmail(ap: AppointmentMailInfo) {
+  return {
+    subject: 'Recibimos tu solicitud de cita',
+    html: layout(
+      'Recibimos tu solicitud de cita',
+      `<p style="font-size:14px;line-height:1.6">Hola ${esc(ap.clientName)}, recibimos tu solicitud. La cita quedará confirmada cuando validemos el pago; te avisaremos por este mismo medio.</p>${detailRows([['Cuándo', ap.when]])}<p style="font-size:13px;line-height:1.6;color:#71717a">Adjuntamos la invitación para tu calendario.</p>`,
+    ),
+  };
+}
+
+export function appointmentAcceptedClientEmail(ap: AppointmentMailInfo) {
+  return {
+    subject: 'Tu cita está confirmada',
+    html: layout(
+      'Tu cita está confirmada',
+      `<p style="font-size:14px;line-height:1.6">Hola ${esc(ap.clientName)}, confirmamos tu cita. ¡Te esperamos!</p>${detailRows([['Cuándo', ap.when]])}`,
+    ),
+  };
+}
+
+export function appointmentCancelledClientEmail(ap: AppointmentMailInfo) {
+  return {
+    subject: 'Tu cita fue cancelada',
+    html: layout(
+      'Tu cita fue cancelada',
+      `<p style="font-size:14px;line-height:1.6">Hola ${esc(ap.clientName)}, tu cita fue cancelada. Si quieres reagendar, puedes solicitar otro horario.</p>${detailRows([['Estaba prevista', ap.when]])}`,
+    ),
+  };
+}
+
+/** Aviso interno: el equipo ve que una cita pasó a aceptada (pagada). */
+export function appointmentAcceptedTeamEmail(appUrl: string, ap: AppointmentMailInfo, actorName: string) {
+  return {
+    subject: `Cita aceptada: ${ap.clientName}`,
+    html: layout(
+      'Una cita fue aceptada',
+      `<p style="font-size:14px;line-height:1.6">${esc(actorName)} aceptó la cita de <strong>${esc(ap.clientName)}</strong>.</p>${detailRows([['Cuándo', ap.when]])}`,
+      { url: `${appUrl.replace(/\/$/, '')}/citas`, text: 'Ver citas' },
+    ),
+  };
+}

@@ -1,6 +1,7 @@
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
 
-/** Persona externa (cliente, proveedor…): solo para seguimiento, nunca recibe correos. */
+/** Persona externa (cliente, proveedor…): solo para seguimiento, nunca recibe correos.
+ * Excepción: el cliente de una cita externa recibe los correos de la cita (ver NotificationsService). */
 @Entity('external_contacts')
 export class ExternalContact {
   @PrimaryGeneratedColumn('uuid')

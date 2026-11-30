@@ -81,11 +81,11 @@ export class ContactsService {
       .getOne();
   }
 
-  private async upsertByEmail(name: string, email: string, actor: AuthUser) {
+  private async upsertByEmail(name: string, email: string, actor: AuthUser | null) {
     const existing = await this.findByEmail(email);
     if (existing) return { contact: existing, created: false };
     const contact = await this.contacts.save(
-      this.contacts.create({ name: name.trim(), email: email.trim(), createdById: actor.id }),
+      this.contacts.create({ name: name.trim(), email: email.trim(), createdById: actor?.id ?? null }),
     );
     return { contact, created: true };
   }
@@ -93,8 +93,9 @@ export class ContactsService {
   /**
    * Convierte `[{id}]` / `[{name,email}]` en contactos del directorio.
    * Los nuevos se crean (o se reutilizan por correo) y quedan registrados en el audit log.
+   * Con `actor` nulo (reservas públicas de citas) el contacto queda sin creador.
    */
-  async resolve(inputs: ContactInput[], actor: AuthUser): Promise<ExternalContact[]> {
+  async resolve(inputs: ContactInput[], actor: AuthUser | null): Promise<ExternalContact[]> {
     const byId = inputs.filter((i) => i.id).map((i) => i.id!);
     const found = byId.length ? await this.contacts.find({ where: { id: In(byId) } }) : [];
     if (found.length !== new Set(byId).size) throw new BadRequestException('Algún contacto externo no existe');

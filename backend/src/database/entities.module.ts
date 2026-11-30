@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { Appointment } from '../entities/appointment.entity';
 import { Attachment } from '../entities/attachment.entity';
 import { ClientFile } from '../entities/client-file.entity';
 import { ClientFolder } from '../entities/client-folder.entity';
@@ -26,7 +27,7 @@ import { TaskType } from '../entities/task-type.entity';
 import { Task } from '../entities/task.entity';
 import { User } from '../entities/user.entity';
 
-const features = TypeOrmModule.forFeature([User, TaskType, Task, Comment, Attachment, Log, CalendarEvent, ExternalContact, PasswordResetToken, Note, NoteShare, NoteAccessRequest, NoteFolder, NoteFile, Client, ClientNote, ClientFolder, ClientFile, PushSubscription, Publication, PublicationReviewer, PublicationVersion, PublicationVersionFile, PublicationApproval, PublicationComment]);
+const features = TypeOrmModule.forFeature([User, TaskType, Task, Comment, Attachment, Log, CalendarEvent, ExternalContact, PasswordResetToken, Note, NoteShare, NoteAccessRequest, NoteFolder, NoteFile, Client, ClientNote, ClientFolder, ClientFile, PushSubscription, Publication, PublicationReviewer, PublicationVersion, PublicationVersionFile, PublicationApproval, PublicationComment, Appointment]);
 
 @Global()
 @Module({ imports: [features], exports: [features] })

@@ -241,9 +241,10 @@ export class EventsService {
     return presented;
   }
 
-  async remove(id: string, actor: AuthUser) {
+  /** `skipPermission`: para flujos internos (p. ej. cancelar una cita) cuyo evento no tiene creador. */
+  async remove(id: string, actor: AuthUser, opts: { skipPermission?: boolean } = {}) {
     const event = await this.getOrFail(id);
-    this.assertCanEdit(event, actor);
+    if (!opts.skipPermission) this.assertCanEdit(event, actor);
     const before = this.present(event);
     const payload = notificationPayload(event);
     await this.events.delete(id);

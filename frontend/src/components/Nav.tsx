@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  BriefcaseBusiness, CalendarDays, ChevronDown, Contact, LayoutDashboard, LogOut, Megaphone, NotebookPen, ScrollText, Shield, Tags, UserRound, Users, type LucideIcon,
+  BriefcaseBusiness, CalendarCheck, CalendarDays, ChevronDown, Contact, LayoutDashboard, LogOut, Megaphone, NotebookPen, ScrollText, Shield, Tags, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -20,6 +20,7 @@ const MAIN: NavItem[] = [
   { href: '/calendar', label: 'Calendario', icon: CalendarDays },
   { href: '/notes', label: 'Notas', icon: NotebookPen },
   { href: '/clients', label: 'Clientes', icon: BriefcaseBusiness },
+  { href: '/citas', label: 'Citas', icon: CalendarCheck },
   { href: '/publicaciones', label: 'Publicaciones', icon: Megaphone, shortLabel: 'Contenido' },
 ];
 const ADMIN: NavItem[] = [
@@ -171,7 +172,7 @@ function DesktopNav({ path, pending }: { path: string; pending: number }) {
 function MobileTabBar({ path, pending }: { path: string; pending: number }) {
   return (
     <nav aria-label="Principal" className="tabbar">
-      <div className="mx-auto grid max-w-md grid-cols-5">
+      <div className="mx-auto grid max-w-md grid-cols-6">
         {MAIN.map((i) => {
           const active = isActive(path, i.href);
           return (

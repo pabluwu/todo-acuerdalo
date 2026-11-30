@@ -3,10 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import type { AppointmentNotifyEvent } from '../appointments/appointments.service';
 import { User } from '../entities/user.entity';
 import { buildIcs, IcsMethod, parseAddress } from '../mail/ics';
 import { CalendarInvite, MailService } from '../mail/mail.service';
 import {
+  appointmentAcceptedClientEmail, appointmentAcceptedTeamEmail, appointmentCancelledClientEmail, appointmentRequestedClientEmail,
   activatedEmail, assignedEmail, changedEmail, dueEmail,
   eventCancelledEmail, eventChangedEmail, eventInvitedEmail, eventReminderEmail, mentionEmail, noteAccessRequestEmail, noteSharedEmail, passwordResetEmail, publicationEmail, weeklySummaryEmail, WeeklySummarySection,
 } from '../mail/templates';
@@ -291,6 +293,78 @@ export class NotificationsService {
       for (const u of recipients) await this.sendTo(u, subject, html, invite);
     } catch (err) {
       this.logger.error(`event.reminder: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * .ics para el cliente de una cita externa: él es el único ATTENDEE y el UID es el del evento
+   * del calendario, así el CANCEL actualiza la misma invitación que recibió al solicitar.
+   */
+  private clientInvite(a: AppointmentNotifyEvent['appointment'], method: IcsMethod) {
+    if (!a.eventId) return undefined;
+    const content = buildIcs(
+      {
+        uid: `${a.eventId}@${this.uidDomain}`,
+        title: 'Cita con Acuérdalo',
+        description: a.description,
+        startAt: a.startAt,
+        endAt: a.endAt,
+        allDay: false,
+        organizer: this.organizer,
+        attendees: [{ name: a.clientName, email: a.clientEmail }],
+      },
+      method,
+    );
+    return { method, content };
+  }
+
+  private appointmentWhen(a: AppointmentNotifyEvent['appointment']) {
+    return formatEventWhen(a.startAt, a.endAt, false, this.timeZone);
+  }
+
+  /** Solo las citas externas escriben al cliente; las internas nunca. */
+  @OnEvent('appointment.requested', { async: true })
+  async onAppointmentRequested(e: AppointmentNotifyEvent) {
+    try {
+      if (e.appointment.origin !== 'external') return;
+      const { subject, html } = appointmentRequestedClientEmail({ clientName: e.appointment.clientName, when: this.appointmentWhen(e.appointment) });
+      await this.mail.send(e.appointment.clientEmail, subject, html, this.clientInvite(e.appointment, 'REQUEST'));
+    } catch (err) {
+      this.logger.error(`appointment.requested: ${(err as Error).message}`);
+    }
+  }
+
+  @OnEvent('appointment.accepted', { async: true })
+  async onAppointmentAccepted(e: AppointmentNotifyEvent) {
+    try {
+      const info = { clientName: e.appointment.clientName, when: this.appointmentWhen(e.appointment) };
+      if (e.appointment.origin === 'external') {
+        const { subject, html } = appointmentAcceptedClientEmail(info);
+        await this.mail.send(e.appointment.clientEmail, subject, html);
+      }
+      // todo el equipo, incluido quien aceptó, se entera de que la cita quedó confirmada
+      const actorName = e.actor?.name ?? 'Alguien del equipo';
+      const team = await this.users.find({ where: { isActive: true } });
+      if (team.length === 0) return;
+      const { subject, html } = appointmentAcceptedTeamEmail(this.appUrl, info, actorName);
+      void this.push.sendToUsers(team.map((u) => u.id), {
+        title: 'Cita aceptada', body: `${e.appointment.clientName} · ${info.when}`, url: '/citas',
+      });
+      for (const u of team) await this.sendTo(u, subject, html);
+    } catch (err) {
+      this.logger.error(`appointment.accepted: ${(err as Error).message}`);
+    }
+  }
+
+  /** Los usuarios ya reciben el CANCEL del evento por `event.cancelled`; aquí solo se avisa al cliente. */
+  @OnEvent('appointment.cancelled', { async: true })
+  async onAppointmentCancelled(e: AppointmentNotifyEvent) {
+    try {
+      if (e.appointment.origin !== 'external') return;
+      const { subject, html } = appointmentCancelledClientEmail({ clientName: e.appointment.clientName, when: this.appointmentWhen(e.appointment) });
+      await this.mail.send(e.appointment.clientEmail, subject, html, this.clientInvite(e.appointment, 'CANCEL'));
+    } catch (err) {
+      this.logger.error(`appointment.cancelled: ${(err as Error).message}`);
     }
   }
 

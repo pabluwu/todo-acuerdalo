@@ -7,7 +7,7 @@ export interface WeekBounds {
 }
 
 /** Desfase (ms) de la zona respecto a UTC en el instante dado. */
-function tzOffset(date: Date, timeZone: string): number {
+export function tzOffset(date: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
   }).formatToParts(date);
@@ -16,12 +16,17 @@ function tzOffset(date: Date, timeZone: string): number {
   return asUtc - Math.floor(date.getTime() / 1000) * 1000;
 }
 
-/** Medianoche local (año, mes 0-11, día) de la zona, como instante UTC. Respeta cambios de horario. */
-function zonedMidnight(y: number, m: number, d: number, timeZone: string): Date {
-  const guess = Date.UTC(y, m, d);
+/** Hora local (año, mes 0-11, día, hora, minuto) de la zona, como instante UTC. Respeta cambios de horario. */
+export function zonedTime(y: number, m: number, d: number, hh: number, mm: number, timeZone: string): Date {
+  const guess = Date.UTC(y, m, d, hh, mm);
   let t = guess - tzOffset(new Date(guess), timeZone);
   t = guess - tzOffset(new Date(t), timeZone);
   return new Date(t);
+}
+
+/** Medianoche local (año, mes 0-11, día) de la zona, como instante UTC. Respeta cambios de horario. */
+export function zonedMidnight(y: number, m: number, d: number, timeZone: string): Date {
+  return zonedTime(y, m, d, 0, 0, timeZone);
 }
 
 /** Lunes 00:00 de la semana anterior, la actual y la siguiente en la zona indicada. */
