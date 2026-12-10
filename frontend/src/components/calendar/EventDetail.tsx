@@ -1,16 +1,17 @@
 'use client';
 
-import { Bell, CalendarClock, MapPin, Pencil, Trash2, X } from 'lucide-react';
+import { Bell, CalendarClock, MapPin, Pencil, Repeat, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useId, useState } from 'react';
 import { formatDate } from '@/lib/api';
-import { eventWhen, reminderLabel } from '@/lib/calendar';
+import { describeRecurrence, eventWhen, reminderLabel } from '@/lib/calendar';
 import { icon } from '@/lib/icons';
-import type { CalendarEvent } from '@/lib/types';
+import type { CalendarEvent, SeriesScope } from '@/lib/types';
 import { Avatar } from '../Avatar';
 import { Dialog } from '../Dialog';
 import { PanelSkeleton } from '../Skeletons';
 import { ExternalTag } from './ContactPicker';
+import { SeriesScopeDialog } from './SeriesScopeDialog';
 
 export function EventDetail({
   event,
@@ -25,15 +26,15 @@ export function EventDetail({
   canEdit: boolean;
   onClose: () => void;
   onEdit: () => void;
-  onDelete: () => Promise<void>;
+  onDelete: (scope?: SeriesScope) => Promise<void>;
 }) {
   const headingId = useId();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  async function remove() {
+  async function remove(scope?: SeriesScope) {
     setBusy(true);
-    try { await onDelete(); } finally { setBusy(false); }
+    try { await onDelete(scope); } finally { setBusy(false); }
   }
 
   return (
@@ -59,6 +60,9 @@ export function EventDetail({
             </div>
             <ul className="space-y-2 text-sm text-zinc-700">
               <li className="flex items-start gap-2.5"><CalendarClock {...icon} className="mt-0.5 shrink-0 text-zinc-400" /><span className="first-letter:uppercase">{eventWhen(event)}</span></li>
+              {event.seriesId && event.recurrence && (
+                <li className="flex items-start gap-2.5"><Repeat {...icon} className="mt-0.5 shrink-0 text-zinc-400" /><span>{describeRecurrence(event.recurrence, event.startAt)}</span></li>
+              )}
               {event.location && <li className="flex items-start gap-2.5"><MapPin {...icon} className="mt-0.5 shrink-0 text-zinc-400" /><span className="min-w-0 break-words">{event.location}</span></li>}
               {event.reminderMinutes && <li className="flex items-start gap-2.5"><Bell {...icon} className="mt-0.5 shrink-0 text-zinc-400" /><span>{reminderLabel(event.reminderMinutes)}</span></li>}
             </ul>
@@ -104,14 +108,17 @@ export function EventDetail({
 
           {canEdit ? (
             <div className="border-t border-zinc-100 pt-6">
-              {confirm ? (
+              {confirm && !event.seriesId ? (
                 <div className="flex flex-wrap items-center gap-3 text-sm">
                   <span className="text-zinc-700">¿Eliminar este evento? Se avisará a los participantes.</span>
-                  <button className="btn-danger" disabled={busy} onClick={remove}><Trash2 {...icon} /> Sí, eliminar</button>
+                  <button className="btn-danger" disabled={busy} onClick={() => void remove()}><Trash2 {...icon} /> Sí, eliminar</button>
                   <button className="btn" onClick={() => setConfirm(false)}>Cancelar</button>
                 </div>
               ) : (
                 <button className="btn-ghost -ml-3 hover:!bg-red-50 hover:!text-red-700" onClick={() => setConfirm(true)}><Trash2 {...icon} /> Eliminar evento</button>
+              )}
+              {confirm && event.seriesId && (
+                <SeriesScopeDialog action="delete" busy={busy} onConfirm={(sc) => void remove(sc)} onCancel={() => setConfirm(false)} />
               )}
             </div>
           ) : (

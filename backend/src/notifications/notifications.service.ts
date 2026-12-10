@@ -6,6 +6,7 @@ import { In, Repository } from 'typeorm';
 import type { AppointmentNotifyEvent } from '../appointments/appointments.service';
 import { User } from '../entities/user.entity';
 import { buildIcs, IcsMethod, parseAddress } from '../mail/ics';
+import { buildRrule, describeRule, SeriesNotice } from '../events/recurrence';
 import { CalendarInvite, MailService } from '../mail/mail.service';
 import {
   appointmentAcceptedClientEmail, appointmentAcceptedTeamEmail, appointmentCancelledClientEmail, appointmentRequestedClientEmail,
@@ -58,10 +59,13 @@ export interface EventInfo {
   allDay: boolean;
   participants: U[];
   createdBy: U | null;
+  /** Presente si el evento es parte de una serie: define el UID, RRULE/EXDATE o RECURRENCE-ID del .ics. */
+  series?: SeriesNotice;
 }
 export interface EventInvitedEvent { event: EventInfo; actor: { id: string; name: string }; newParticipants: U[] }
-export interface EventChangedEvent { event: EventInfo; before: EventSnapshot; actor: { id: string; name: string }; excludeUserIds?: string[] }
-export interface EventCancelledEvent { event: EventInfo; actor: { id: string; name: string } }
+export interface EventChangedEvent { event: EventInfo; before: EventSnapshot; actor: { id: string; name: string }; excludeUserIds?: string[]; extraChanges?: Change[] }
+/** `replacedBySeries`: el evento suelto se convirtió en serie; solo se retira la invitación vieja (CANCEL), sin push. */
+export interface EventCancelledEvent { event: EventInfo; actor: { id: string; name: string }; replacedBySeries?: boolean }
 export interface EventReminderEvent { event: EventInfo; minutes: number }
 
 export interface NoteSharedEvent {
@@ -128,18 +132,25 @@ export class NotificationsService {
     for (const u of [...e.participants, ...(e.createdBy ? [e.createdBy] : [])]) {
       if (u.isActive) attendees.set(u.id, { name: u.name, email: u.email });
     }
+    const s = e.series;
+    const asSeries = s?.scope === 'series';
     const content = buildIcs(
       {
-        uid: `${e.id}@${this.uidDomain}`,
+        // las series comparten un UID estable; cada ocurrencia suelta se identifica con RECURRENCE-ID
+        uid: s ? `series-${s.id}@${this.uidDomain}` : `${e.id}@${this.uidDomain}`,
         title: e.title,
         description: e.description,
         location: e.location,
-        startAt: e.startAt,
-        endAt: e.endAt,
+        startAt: asSeries ? s.anchorStartAt : e.startAt,
+        endAt: asSeries ? s.anchorEndAt : e.endAt,
         allDay: e.allDay,
         url: `${this.appUrl.replace(/\/$/, '')}/calendar?event=${e.id}`,
         organizer: this.organizer,
         attendees: [...attendees.values()],
+        ...(s ? { timeZone: this.timeZone } : {}),
+        ...(asSeries
+          ? { rrule: buildRrule(s.rule, new Date(s.anchorStartAt), this.timeZone, e.allDay), exdates: s.exdates }
+          : s?.recurrenceId ? { recurrenceId: s.recurrenceId } : {}),
       },
       method,
     );
@@ -229,6 +240,7 @@ export class NotificationsService {
       location: e.location,
       when: formatEventWhen(e.startAt, e.endAt, e.allDay, this.timeZone),
       participantNames: e.participants.map((p) => p.name),
+      repeats: e.series ? describeRule(e.series.rule, new Date(e.series.anchorStartAt), this.timeZone, e.allDay) : '',
     };
   }
 
@@ -252,10 +264,10 @@ export class NotificationsService {
   @OnEvent('event.changed', { async: true })
   async onEventChanged(e: EventChangedEvent) {
     try {
-      const changes = detectEventChanges(e.before, snapshotFromPayload(e.event), this.timeZone);
+      const changes = [...detectEventChanges(e.before, snapshotFromPayload(e.event), this.timeZone), ...(e.extraChanges ?? [])];
       if (changes.length === 0) return;
       const recipients = computeEventRecipients(e.event.participants, e.event.createdBy, e.excludeUserIds ?? []);
-      const { subject, html } = eventChangedEmail(this.appUrl, e.event, e.actor.name, changes);
+      const { subject, html } = eventChangedEmail(this.appUrl, { id: e.event.id, title: e.event.title, repeats: this.mailInfo(e.event).repeats }, e.actor.name, changes);
       void this.push.sendToUsers(recipients.map((u) => u.id), {
         title: `Cambios en el evento: ${e.event.title}`, body: `${e.actor.name} modificó ${changesSummary(changes)}`, url: `/calendar?event=${e.event.id}`,
       });
@@ -270,8 +282,8 @@ export class NotificationsService {
   async onEventCancelled(e: EventCancelledEvent) {
     try {
       const recipients = computeEventRecipients(e.event.participants, e.event.createdBy);
-      const { subject, html } = eventCancelledEmail(this.appUrl, this.mailInfo(e.event), e.actor.name);
-      void this.push.sendToUsers(recipients.map((u) => u.id), {
+      const { subject, html } = eventCancelledEmail(this.appUrl, this.mailInfo(e.event), e.actor.name, e.replacedBySeries);
+      if (!e.replacedBySeries) void this.push.sendToUsers(recipients.map((u) => u.id), {
         title: 'Evento cancelado', body: `${e.actor.name} canceló ${e.event.title}`, url: '/calendar',
       });
       const invite = this.invite(e.event, 'CANCEL');

@@ -6,7 +6,7 @@ import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin, { type EventResizeDoneArg } from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
-import { CheckSquare, ChevronLeft, ChevronRight, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { CheckSquare, ChevronLeft, ChevronRight, Plus, Repeat, SlidersHorizontal, X } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
@@ -17,7 +17,7 @@ import {
 import { icon } from '@/lib/icons';
 import { useToast } from '@/lib/toast';
 import { useMobile } from '@/lib/useMediaQuery';
-import type { CalendarEvent, ExternalContact, Task, TaskType, UserLite } from '@/lib/types';
+import type { CalendarEvent, ExternalContact, SeriesScope, Task, TaskType, UserLite } from '@/lib/types';
 import { Dialog } from '../Dialog';
 import { AgendaSkeleton, CalendarSkeleton } from '../Skeletons';
 import { TaskPanel } from '../TaskPanel';
@@ -257,14 +257,21 @@ export function CalendarView() {
     setEditing(null);
     setEvents((list) => (list.some((x) => x.id === saved.id) ? list.map((x) => (x.id === saved.id ? saved : x)) : [...list, saved]));
     setExtra((x) => ({ ...x, [saved.id]: saved }));
+    // tras editar una serie los ids de las siguientes pueden cambiar
+    if (editing && eventId && eventId !== saved.id) openEvent(saved.id);
     toast(editing ? 'Evento actualizado' : 'Evento creado', 'success');
     reload();
   }
 
-  async function removeEvent(id: string) {
+  // ids recién eliminados: el URL aún los apunta hasta que cierra el detalle, no hay que pedirlos a la API
+  const removedIds = useRef(new Set<string>());
+
+  async function removeEvent(id: string, scope?: SeriesScope) {
     try {
-      await api(`/events/${id}`, { method: 'DELETE' });
+      await api(`/events/${id}${scope ? `?scope=${scope}` : ''}`, { method: 'DELETE' });
+      removedIds.current.add(id);
       setEvents((list) => list.filter((x) => x.id !== id));
+      if (scope && scope !== 'this') reload();
       openEvent(null);
       toast('Evento eliminado', 'success');
     } catch (err) {
@@ -275,7 +282,7 @@ export function CalendarView() {
   // el detalle sale de la lista cargada o, si el enlace apunta fuera del rango, de la API
   const detail = eventId ? events.find((e) => e.id === eventId) ?? extra[eventId] ?? null : null;
   useEffect(() => {
-    if (!eventId || events.some((e) => e.id === eventId) || extra[eventId]) return;
+    if (!eventId || events.some((e) => e.id === eventId) || extra[eventId] || removedIds.current.has(eventId)) return;
     api<CalendarEvent>(`/events/${eventId}`)
       .then((e) => setExtra((x) => ({ ...x, [e.id]: e })))
       .catch((e) => { toast(e.message); openEvent(null); });
@@ -294,22 +301,25 @@ export function CalendarView() {
         </div>
       );
     }
+    const series = !!(x.ev as CalendarEvent).seriesId;
+    const mark = series && <Repeat size={11} strokeWidth={1.5} aria-label="Se repite" className="shrink-0 opacity-70" />;
     if (vt === 'dayGridMonth') {
       return (
         <div className="cal-ev-row">
           {arg.event.allDay ? <span className="cal-dot" /> : <><span className="cal-dot" /><span className="cal-ev-time">{arg.timeText}</span></>}
           <span className="cal-ev-title truncate">{arg.event.title}</span>
+          {mark}
         </div>
       );
     }
     if (arg.event.allDay) {
-      return <div className="cal-ev-row"><span className="cal-ev-title truncate">{arg.event.title}</span></div>;
+      return <div className="cal-ev-row"><span className="cal-ev-title truncate">{arg.event.title}</span>{mark}</div>;
     }
     const loc = x.location as string;
     return (
       <div className="cal-ev">
         <div className="cal-ev-title">{arg.event.title}</div>
-        <div className="cal-ev-meta">{arg.timeText}{loc ? ` · ${loc}` : ''}</div>
+        <div className="cal-ev-meta">{arg.timeText}{loc ? ` · ${loc}` : ''}{series && <Repeat size={10} strokeWidth={1.5} aria-label="Se repite" className="ml-1 inline align-[-1px]" />}</div>
       </div>
     );
   }
@@ -482,7 +492,7 @@ export function CalendarView() {
           canEdit={!!detail && canEdit(detail)}
           onClose={() => openEvent(null)}
           onEdit={() => detail && setEditing(detail)}
-          onDelete={() => removeEvent(eventId)}
+          onDelete={(scope) => removeEvent(eventId, scope)}
         />
       )}
       {(creating || editing) && (

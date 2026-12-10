@@ -2,6 +2,7 @@ import {
   Column, CreateDateColumn, Entity, JoinColumn, JoinTable, ManyToMany, ManyToOne,
   PrimaryGeneratedColumn, Relation, UpdateDateColumn,
 } from 'typeorm';
+import { EventSeries } from './event-series.entity';
 import { ExternalContact } from './external-contact.entity';
 import { User } from './user.entity';
 
@@ -59,6 +60,21 @@ export class CalendarEvent {
     inverseJoinColumn: { name: 'contact_id', referencedColumnName: 'id' },
   })
   externalContacts!: Relation<ExternalContact>[];
+
+  @Column({ name: 'series_id', type: 'uuid', nullable: true })
+  seriesId!: string | null;
+
+  @ManyToOne(() => EventSeries, { eager: true, nullable: true, onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'series_id' })
+  series!: Relation<EventSeries> | null;
+
+  /** Inicio que la regla le asignó a esta ocurrencia (no cambia aunque se mueva). */
+  @Column({ name: 'original_start_at', type: 'timestamptz', nullable: true })
+  originalStartAt!: Date | null;
+
+  /** true cuando esta ocurrencia se editó por separado de la serie. */
+  @Column({ name: 'is_exception', type: 'boolean', default: false })
+  isException!: boolean;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

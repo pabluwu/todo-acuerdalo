@@ -90,6 +90,20 @@ export interface ExternalContact {
   clientId: string | null;
 }
 
+export interface RecurrenceRule {
+  freq: 'daily' | 'weekly' | 'monthly';
+  /** 1-52 */
+  interval: number;
+  /** 0 = domingo … 6 = sábado; solo semanal */
+  byWeekday?: number[] | null;
+  /** yyyy-mm-dd, inclusive */
+  until?: string | null;
+  /** 1-500 */
+  count?: number | null;
+}
+
+export type SeriesScope = 'this' | 'following' | 'all';
+
 export interface CalendarEvent {
   id: string;
   title: string;
@@ -105,6 +119,10 @@ export interface CalendarEvent {
   externalContacts: ExternalContact[];
   createdAt: string;
   updatedAt: string;
+  seriesId: string | null;
+  recurrence: RecurrenceRule | null;
+  isException: boolean;
+  originalStartAt: string | null;
 }
 
 export type NoteVisibility = 'common' | 'private';

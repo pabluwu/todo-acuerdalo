@@ -21,7 +21,7 @@ export interface TaskSnapshot {
 }
 
 export interface Change {
-  field: 'title' | 'description' | 'status' | 'priority' | 'type' | 'dueDate' | 'assignees' | 'comment' | 'attachment' | 'schedule' | 'location';
+  field: 'title' | 'description' | 'status' | 'priority' | 'type' | 'dueDate' | 'assignees' | 'comment' | 'attachment' | 'schedule' | 'location' | 'recurrence';
   label: string;
   from: string | null;
   to: string | null;

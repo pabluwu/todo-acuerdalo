@@ -1,7 +1,7 @@
 import { Type } from 'class-transformer';
 import {
-  IsArray, IsBoolean, IsDateString, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID,
-  MaxLength, MinLength, ValidateIf, ValidateNested,
+  ArrayUnique, IsArray, IsBoolean, IsDateString, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID,
+  Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested,
 } from 'class-validator';
 
 export const EVENT_COLORS = ['accent', 'emerald', 'amber', 'rose', 'sky', 'zinc'];
@@ -16,6 +16,33 @@ export class ContactInputDto {
 
   @IsOptional() @IsEmail() @MaxLength(320)
   email?: string;
+}
+
+export class RecurrenceDto {
+  @IsIn(['daily', 'weekly', 'monthly'])
+  freq!: 'daily' | 'weekly' | 'monthly';
+
+  @IsInt() @Min(1) @Max(52)
+  interval!: number;
+
+  /** 0 = domingo … 6 = sábado; solo semanal (por defecto, el día del inicio). */
+  @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) @Min(0, { each: true }) @Max(6, { each: true })
+  byWeekday?: number[];
+
+  /** Último día de la repetición (fecha local, inclusive). Excluyente con `count`. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'until debe tener formato YYYY-MM-DD' })
+  until?: string;
+
+  @IsOptional() @IsInt() @Min(1) @Max(500)
+  count?: number;
+}
+
+export const EVENT_SCOPES = ['this', 'following', 'all'] as const;
+export type EventScope = (typeof EVENT_SCOPES)[number];
+
+export class ScopeQueryDto {
+  @IsOptional() @IsIn(EVENT_SCOPES)
+  scope?: EventScope;
 }
 
 export class CreateEventDto {
@@ -48,6 +75,9 @@ export class CreateEventDto {
 
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ContactInputDto)
   externalContacts?: ContactInputDto[];
+
+  @IsOptional() @ValidateNested() @Type(() => RecurrenceDto)
+  recurrence?: RecurrenceDto;
 }
 
 export class UpdateEventDto {
@@ -80,6 +110,10 @@ export class UpdateEventDto {
 
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ContactInputDto)
   externalContacts?: ContactInputDto[];
+
+  /** Solo con scope following/all: nueva regla, o null para dejar de repetir. */
+  @IsOptional() @ValidateNested() @Type(() => RecurrenceDto)
+  recurrence?: RecurrenceDto | null;
 }
 
 export class MoveEventDto {

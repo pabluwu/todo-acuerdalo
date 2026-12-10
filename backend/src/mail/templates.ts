@@ -157,6 +157,8 @@ interface EventMailInfo {
   location: string;
   when: string;
   participantNames: string[];
+  /** Descripción de la repetición ("Todos los lunes"), vacía si el evento no es parte de una serie. */
+  repeats?: string;
 }
 
 export function eventInvitedEmail(appUrl: string, ev: EventMailInfo, actorName: string) {
@@ -166,6 +168,7 @@ export function eventInvitedEmail(appUrl: string, ev: EventMailInfo, actorName: 
       'Te invitaron a un evento',
       `<p style="font-size:14px;line-height:1.6">${esc(actorName)} te invitó a <strong>${esc(ev.title)}</strong>.</p>${detailRows([
         ['Cuándo', ev.when],
+        ['Se repite', ev.repeats ?? ''],
         ['Lugar', ev.location],
         ['Participantes', ev.participantNames.join(', ')],
       ])}`,
@@ -174,7 +177,7 @@ export function eventInvitedEmail(appUrl: string, ev: EventMailInfo, actorName: 
   };
 }
 
-export function eventChangedEmail(appUrl: string, ev: { id: string; title: string }, actorName: string, changes: Change[]) {
+export function eventChangedEmail(appUrl: string, ev: { id: string; title: string; repeats?: string }, actorName: string, changes: Change[]) {
   const rows = changes
     .map(
       (c) =>
@@ -185,18 +188,28 @@ export function eventChangedEmail(appUrl: string, ev: { id: string; title: strin
     subject: `Cambios en el evento: ${ev.title}`,
     html: layout(
       'Un evento ha cambiado',
-      `<p style="font-size:14px;line-height:1.6">${esc(actorName)} actualizó <strong>${esc(ev.title)}</strong>:</p><table style="border-collapse:collapse;width:100%">${rows}</table>`,
+      `<p style="font-size:14px;line-height:1.6">${esc(actorName)} actualizó <strong>${esc(ev.title)}</strong>:</p><table style="border-collapse:collapse;width:100%">${rows}</table>${detailRows([['Se repite', ev.repeats ?? '']])}`,
       { url: eventUrl(appUrl, ev.id), text: 'Ver en el calendario' },
     ),
   };
 }
 
-export function eventCancelledEmail(appUrl: string, ev: { title: string; when: string }, actorName: string) {
+export function eventCancelledEmail(appUrl: string, ev: { title: string; when: string; repeats?: string }, actorName: string, replacedBySeries = false) {
+  if (replacedBySeries) {
+    return {
+      subject: `Evento reemplazado: ${ev.title}`,
+      html: layout(
+        'Un evento pasó a repetirse',
+        `<p style="font-size:14px;line-height:1.6">${esc(actorName)} convirtió <strong>${esc(ev.title)}</strong> en una serie. Esta invitación se reemplaza por la de la serie, que recibirás aparte.</p>${detailRows([['Era', ev.when]])}`,
+        { url: `${appUrl.replace(/\/$/, '')}/calendar`, text: 'Abrir el calendario' },
+      ),
+    };
+  }
   return {
     subject: `Evento cancelado: ${ev.title}`,
     html: layout(
       'Un evento fue cancelado',
-      `<p style="font-size:14px;line-height:1.6">${esc(actorName)} canceló <strong>${esc(ev.title)}</strong>.</p>${detailRows([['Estaba previsto', ev.when]])}`,
+      `<p style="font-size:14px;line-height:1.6">${esc(actorName)} canceló <strong>${esc(ev.title)}</strong>.</p>${detailRows([['Estaba previsto', ev.when], ['Se repite', ev.repeats ?? '']])}`,
       { url: `${appUrl.replace(/\/$/, '')}/calendar`, text: 'Abrir el calendario' },
     ),
   };

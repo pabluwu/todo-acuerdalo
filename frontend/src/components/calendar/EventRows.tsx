@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckSquare, MapPin } from 'lucide-react';
+import { CheckSquare, MapPin, Repeat } from 'lucide-react';
 import { dueState } from '@/lib/api';
 import { eventClock } from '@/lib/calendar';
 import type { CalendarEvent, Task } from '@/lib/types';
@@ -15,6 +15,7 @@ export function EventRow({ event: e, color, onOpen }: { event: CalendarEvent; co
         <span className="block break-words text-sm font-medium text-zinc-900">{e.title}</span>
         <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-zinc-500">
           <span className="tabular-nums">{eventClock(e)}</span>
+          {e.seriesId && <Repeat size={12} strokeWidth={1.5} aria-label="Se repite" />}
           {e.location && <span className="flex min-w-0 items-center gap-1"><MapPin size={12} strokeWidth={1.5} aria-hidden /> <span className="truncate">{e.location}</span></span>}
         </span>
       </span>

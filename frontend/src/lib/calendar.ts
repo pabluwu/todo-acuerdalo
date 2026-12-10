@@ -1,4 +1,4 @@
-import type { CalendarEvent } from './types';
+import type { CalendarEvent, RecurrenceRule } from './types';
 
 /**
  * Colores de evento y de persona. Las clases `ev-c-*` viven en globals.css
@@ -95,4 +95,51 @@ export function reminderLabel(min: number | null): string {
 
 export function isEmail(v: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
+}
+
+const CAL_TZ = 'America/Santiago';
+const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+/** Orden de los chips: lunes primero. */
+export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+export const WEEKDAY_CHIPS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
+export const weekdayName = (i: number) => WEEKDAYS[i];
+
+/** Día de la semana (0 = domingo) y día del mes de un inicio, que puede ser "yyyy-mm-dd" (fecha local ya elegida) o un instante. */
+export function startParts(start: string | Date): { weekday: number; day: number } {
+  if (typeof start === 'string' && /^\d{4}-\d{2}-\d{2}/.test(start) && start.length === 10) {
+    const [y, m, d] = start.split('-').map(Number);
+    return { weekday: new Date(Date.UTC(y, m - 1, d)).getUTCDay(), day: d };
+  }
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: CAL_TZ, weekday: 'short', day: 'numeric' }).formatToParts(new Date(start));
+  const wd = parts.find((p) => p.type === 'weekday')!.value;
+  return { weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(wd), day: Number(parts.find((p) => p.type === 'day')!.value) };
+}
+
+function listEs(items: string[]): string {
+  return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} y ${items[items.length - 1]}`;
+}
+
+/** Regla de repetición en español: "Todos los lunes hasta el 30 de marzo", "Cada 2 semanas el lunes y miércoles", "Cada mes el día 9, 10 veces". */
+export function describeRecurrence(rule: RecurrenceRule, start: string | Date): string {
+  const { weekday, day } = startParts(start);
+  const n = rule.interval;
+  let text: string;
+  if (rule.freq === 'daily') {
+    text = n === 1 ? 'Todos los días' : `Cada ${n} días`;
+  } else if (rule.freq === 'weekly') {
+    const days = [...(rule.byWeekday?.length ? rule.byWeekday : [weekday])].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+    text = n === 1 ? `Todos los ${listEs(days.map((d) => (d === 0 || d === 6 ? `${weekdayName(d)}s` : weekdayName(d))))}` : `Cada ${n} semanas el ${listEs(days.map(weekdayName))}`;
+  } else {
+    text = n === 1 ? `Cada mes el día ${day}` : `Cada ${n} meses el día ${day}`;
+  }
+  if (rule.until) {
+    const d = parseLocalDate(rule.until);
+    if (d) {
+      const withYear = d.getFullYear() !== new Date().getFullYear();
+      text += ` hasta el ${d.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', ...(withYear ? { year: 'numeric' } : {}) })}`;
+    }
+  } else if (rule.count) {
+    text += `, ${rule.count} ${rule.count === 1 ? 'vez' : 'veces'}`;
+  }
+  return text;
 }

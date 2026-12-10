@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { AuthUser, CurrentUser } from '../common/decorators';
-import { ConflictQueryDto, CreateEventDto, EventQueryDto, MoveEventDto, UpdateEventDto } from './events.dto';
+import { ConflictQueryDto, CreateEventDto, EventQueryDto, MoveEventDto, ScopeQueryDto, UpdateEventDto } from './events.dto';
 import { EventsService } from './events.service';
 
 @Controller('events')
@@ -40,12 +40,17 @@ export class EventsController {
   }
 
   @Patch(':id')
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateEventDto, @CurrentUser() user: AuthUser) {
-    return this.events.update(id, dto, user);
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateEventDto,
+    @Query() q: ScopeQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.events.update(id, dto, user, q.scope ?? 'this');
   }
 
   @Delete(':id')
-  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
-    return this.events.remove(id, user);
+  remove(@Param('id', ParseUUIDPipe) id: string, @Query() q: ScopeQueryDto, @CurrentUser() user: AuthUser) {
+    return this.events.remove(id, user, { scope: q.scope ?? 'this' });
   }
 }

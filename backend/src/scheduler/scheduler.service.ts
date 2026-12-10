@@ -11,7 +11,7 @@ import { CalendarEvent } from '../entities/event.entity';
 import { Task } from '../entities/task.entity';
 import { User } from '../entities/user.entity';
 import { WeeklySummarySection } from '../mail/templates';
-import { notificationPayload } from '../events/events.service';
+import { EventsService, notificationPayload } from '../events/events.service';
 import { buildUserSummary, isSummaryEmpty, weekBounds } from './weekly-summary';
 
 @Injectable()
@@ -26,6 +26,7 @@ export class SchedulerService implements OnModuleInit {
     private audit: AuditService,
     private registry: SchedulerRegistry,
     private config: ConfigService,
+    private eventsService: EventsService,
   ) {}
 
   onModuleInit() {
@@ -119,11 +120,23 @@ export class SchedulerService implements OnModuleInit {
     }
   }
 
+  /** Cada día: completa las series que se acercan al final de lo generado (12 meses adelante), sin enviar correos. */
+  @Cron(CronExpression.EVERY_DAY_AT_3AM, { name: 'event-series-extend' })
+  async tickSeriesExtension() {
+    try {
+      const r = await this.eventsService.extendSeries();
+      if (r.created > 0) this.logger.log(`Series extendidas: ${r.series}; reuniones nuevas: ${r.created}`);
+    } catch (e) {
+      this.logger.error(`Error al extender series de eventos: ${(e as Error).message}`);
+    }
+  }
+
   async runEventReminders(now = new Date()) {
     const due = await this.calendarEvents
       .createQueryBuilder('e')
       .leftJoinAndSelect('e.participants', 'p')
       .leftJoinAndSelect('e.createdBy', 'cb')
+      .leftJoinAndSelect('e.series', 's')
       .where('e.reminder_minutes IS NOT NULL')
       .andWhere('e.reminder_sent_at IS NULL')
       .andWhere('e.start_at > :now', { now })

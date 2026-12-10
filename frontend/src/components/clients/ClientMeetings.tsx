@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { icon } from '@/lib/icons';
 import { useToast } from '@/lib/toast';
-import type { CalendarEvent, ExternalContact, UserLite } from '@/lib/types';
+import type { CalendarEvent, ExternalContact, SeriesScope, UserLite } from '@/lib/types';
 import { EmptyState } from '../EmptyState';
 import { ListSkeleton } from '../Skeletons';
 import { EventDetail } from '../calendar/EventDetail';
@@ -50,9 +50,9 @@ export function ClientMeetings({ clientId, clientName }: { clientId: string; cli
   const opened = data?.events.find((e) => e.id === openId) ?? null;
   const canEdit = (e: CalendarEvent) => !!user && (user.role === 'admin' || e.createdBy?.id === user.id);
 
-  async function removeEvent(id: string) {
+  async function removeEvent(id: string, scope?: SeriesScope) {
     try {
-      await api(`/events/${id}`, { method: 'DELETE' });
+      await api(`/events/${id}${scope ? `?scope=${scope}` : ''}`, { method: 'DELETE' });
       setOpenId(null);
       toast('Evento eliminado', 'success');
       load();
@@ -100,7 +100,7 @@ export function ClientMeetings({ clientId, clientName }: { clientId: string; cli
           canEdit={!!opened && canEdit(opened)}
           onClose={() => setOpenId(null)}
           onEdit={() => opened && setEditing(opened)}
-          onDelete={() => removeEvent(openId)}
+          onDelete={(scope) => removeEvent(openId, scope)}
         />
       )}
       {(creating || editing) && (
