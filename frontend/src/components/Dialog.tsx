@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-const PANEL_CLASS = { modal: 'dialog-modal', sheet: 'dialog-sheet', bottom: 'dialog-bottom', form: 'dialog-form' } as const;
+const PANEL_CLASS = { modal: 'dialog-modal', sheet: 'dialog-sheet', bottom: 'dialog-bottom', form: 'dialog-form', full: 'dialog-full' } as const;
 
 // Pila de capas abiertas: solo la superior responde a Escape y al foco.
 const stack: symbol[] = [];
@@ -23,7 +23,7 @@ export function Dialog({
   onClose,
   children,
 }: {
-  variant?: 'modal' | 'sheet' | 'bottom' | 'form';
+  variant?: 'modal' | 'sheet' | 'bottom' | 'form' | 'full';
   labelledBy: string;
   onClose: () => void;
   children: React.ReactNode;
@@ -77,8 +77,8 @@ export function Dialog({
 
   return createPortal(
     <div
-      className={`dialog-backdrop ${
-        variant === 'sheet' ? 'justify-end' : variant === 'bottom' ? 'items-end justify-center' : variant === 'form' ? 'justify-center max-sm:p-0 sm:items-center sm:px-4' : 'items-center justify-center px-4'
+      className={`dialog-backdrop ${variant === 'full' ? '!bg-zinc-950/95' : ''} ${
+        variant === 'full' ? '' : variant === 'sheet' ? 'justify-end' : variant === 'bottom' ? 'items-end justify-center' : variant === 'form' ? 'justify-center max-sm:p-0 sm:items-center sm:px-4' : 'items-center justify-center px-4'
       }`}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
