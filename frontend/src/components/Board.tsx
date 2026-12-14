@@ -9,6 +9,7 @@ import { icon } from '@/lib/icons';
 import { useToast } from '@/lib/toast';
 import { useMobile } from '@/lib/useMediaQuery';
 import type { Task, TaskStatus, TaskType, UserLite } from '@/lib/types';
+import { dayBound } from './DateRangePill';
 import { BoardToolbar, FILTER_KEYS, isFiltered, type BoardView, type Filters } from './BoardToolbar';
 import { EmptyState } from './EmptyState';
 import { KanbanView } from './KanbanView';
@@ -17,6 +18,7 @@ import { BoardSkeleton, ListSkeleton } from './Skeletons';
 import { SORTS, TaskListView, type ListSort } from './TaskListView';
 import { TaskPanel } from './TaskPanel';
 
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const VIEW_KEY = 'acuerdalo.boardView';
 
 function readStoredView(): BoardView | null {
@@ -41,9 +43,12 @@ export function Board() {
     due: rawDue === 'overdue' || rawDue === 'soon' ? rawDue : '',
     status: params.get('status') ?? '',
     sort: rawSort && SORTS.some((s) => s.id === rawSort) ? rawSort : 'manual',
+    dateField: params.get('dateField') === 'closed' ? 'closed' : 'created',
+    from: DAY_RE.test(params.get('from') ?? '') ? params.get('from')! : '',
+    to: DAY_RE.test(params.get('to') ?? '') ? params.get('to')! : '',
   };
   const taskId = params.get('task');
-  const serverKey = `${filters.assigneeId}|${filters.priority}|${filters.typeId}`;
+  const serverKey = `${filters.assigneeId}|${filters.priority}|${filters.typeId}|${filters.dateField}|${filters.from}|${filters.to}`;
 
   // la vista elegida vive en la URL; sin parámetro se usa la última guardada. En móvil siempre lista.
   const [storedView, setStoredView] = useState<BoardView | null>(null);
@@ -57,6 +62,7 @@ export function Board() {
   const [users, setUsers] = useState<UserLite[]>([]);
   const [types, setTypes] = useState<TaskType[]>([]);
   const [showNew, setShowNew] = useState(false);
+  const [range, setRange] = useState<{ created: number; closed: number } | null>(null);
 
   const loadTasks = useCallback(() => {
     if (!user) return; // sin saber quién eres no se sabe qué mostrar
@@ -64,9 +70,19 @@ export function Board() {
     if (filters.assigneeId) q.set('assigneeId', filters.assigneeId);
     if (filters.priority) q.set('priority', filters.priority);
     if (filters.typeId) q.set('typeId', filters.typeId);
+    const base = q.toString();
+    if (filters.from) q.set('from', dayBound(filters.from, false));
+    if (filters.to) q.set('to', dayBound(filters.to, true));
+    if (filters.from || filters.to) q.set('dateField', filters.dateField);
     api<Task[]>(`/tasks${q.toString() ? `?${q}` : ''}`)
       .then((t) => { setTasks(t); setLoaded(true); })
       .catch((e) => toast(e.message));
+    if (filters.from || filters.to) {
+      const r = new URLSearchParams(base);
+      if (filters.from) r.set('from', dayBound(filters.from, false));
+      if (filters.to) r.set('to', dayBound(filters.to, true));
+      api<{ created: number; closed: number }>(`/tasks/range-summary?${r}`).then(setRange).catch(() => setRange(null));
+    } else setRange(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverKey, toast, user]);
 
@@ -86,6 +102,13 @@ export function Board() {
       // mías es el valor por defecto (sin parámetro); vacío es «todas»
       if (value === user?.id) next.delete(key); else next.set(key, value || 'all');
     } else if (value && !(key === 'sort' && value === 'manual')) next.set(key, value); else next.delete(key);
+    setUrl(next);
+  }
+  function setDates(d: { field: string; from: string; to: string }) {
+    const next = new URLSearchParams(window.location.search);
+    if (d.from) next.set('from', d.from); else next.delete('from');
+    if (d.to) next.set('to', d.to); else next.delete('to');
+    if (d.field === 'closed') next.set('dateField', 'closed'); else next.delete('dateField');
     setUrl(next);
   }
   function clearFilters() {
@@ -125,7 +148,8 @@ export function Board() {
   const summary = useMemo(() => (loaded ? {
     open: tasks.filter((t) => t.status !== 'completed').length,
     overdue: tasks.filter((t) => dueState(t) === 'overdue').length,
-  } : null), [tasks, loaded]);
+    range: range ?? undefined,
+  } : null), [tasks, loaded, range]);
 
   function onTaskChanged(t: Task) {
     setTasks((prev) => {
@@ -164,6 +188,7 @@ export function Board() {
         summary={summary}
         onView={setView}
         onChange={setFilter}
+        onDates={setDates}
         onClear={clearFilters}
         onNew={() => setShowNew(true)}
       />

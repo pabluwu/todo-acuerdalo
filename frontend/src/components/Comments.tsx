@@ -7,6 +7,8 @@ import { icon } from '@/lib/icons';
 import { useToast } from '@/lib/toast';
 import type { Attachment, Comment, UserLite } from '@/lib/types';
 import { Avatar } from './Avatar';
+import { FilePreview } from './FilePreview';
+import { previewKind } from '@/lib/files';
 
 function TypeIcon({ mime }: { mime: string }) {
   if (mime.startsWith('image/')) return <ImageIcon {...icon} className="shrink-0 text-zinc-400" />;
@@ -15,12 +17,19 @@ function TypeIcon({ mime }: { mime: string }) {
 }
 
 function Attachments({ items }: { items: Attachment[] }) {
+  const [preview, setPreview] = useState<number | null>(null);
+  const previewFiles = items.map((a) => ({ id: a.id, name: a.originalName, mimeType: a.mimeType, size: a.size, url: `/api/attachments/${a.id}` }));
+  const open = (id: string) => (e: React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    setPreview(items.findIndex((a) => a.id === id));
+  };
   const images = items.filter((a) => a.mimeType.startsWith('image/'));
   const files = items.filter((a) => !a.mimeType.startsWith('image/'));
   return (
     <div className="mt-2 space-y-2">
       {images.length === 1 && (
-        <a href={`/api/attachments/${images[0].id}`} target="_blank" rel="noreferrer" className="block w-fit rounded-md">
+        <a href={`/api/attachments/${images[0].id}`} target="_blank" rel="noreferrer" onClick={open(images[0].id)} className="block w-fit rounded-md">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={`/api/attachments/${images[0].id}`} alt={images[0].originalName} className="max-h-48 rounded-md border border-zinc-200 object-contain" />
         </a>
@@ -29,7 +38,7 @@ function Attachments({ items }: { items: Attachment[] }) {
         <ul className="grid grid-cols-3 gap-2">
           {images.map((a) => (
             <li key={a.id}>
-              <a href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-md border border-zinc-200">
+              <a href={`/api/attachments/${a.id}`} target="_blank" rel="noreferrer" onClick={open(a.id)} className="block overflow-hidden rounded-md border border-zinc-200">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={`/api/attachments/${a.id}`} alt={a.originalName} className="aspect-square w-full object-cover" />
               </a>
@@ -41,7 +50,7 @@ function Attachments({ items }: { items: Attachment[] }) {
         <ul className="flex flex-wrap gap-2">
           {files.map((a) => (
             <li key={a.id} className="max-w-full">
-              <a href={`/api/attachments/${a.id}?download=1`} download={a.originalName} className="inline-flex max-w-full items-center gap-2 rounded-md border border-zinc-200 px-2.5 py-1 text-xs text-zinc-700 hover:bg-zinc-50">
+              <a href={previewKind(a.mimeType) ? `/api/attachments/${a.id}` : `/api/attachments/${a.id}?download=1`} download={previewKind(a.mimeType) ? undefined : a.originalName} onClick={previewKind(a.mimeType) ? open(a.id) : undefined} className="inline-flex max-w-full items-center gap-2 rounded-md border border-zinc-200 px-2.5 py-1 text-xs text-zinc-700 hover:bg-zinc-50">
                 <TypeIcon mime={a.mimeType} />
                 <span className="truncate">{a.originalName}</span>
                 <span className="shrink-0 tabular-nums text-zinc-500">{formatSize(a.size)}</span>
@@ -50,6 +59,7 @@ function Attachments({ items }: { items: Attachment[] }) {
           ))}
         </ul>
       )}
+      {preview !== null && <FilePreview files={previewFiles} index={preview} onClose={() => setPreview(null)} />}
     </div>
   );
 }

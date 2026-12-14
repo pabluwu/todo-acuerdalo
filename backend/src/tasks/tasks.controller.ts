@@ -12,6 +12,11 @@ export class TasksController {
     return this.tasks.list(q);
   }
 
+  @Get('range-summary')
+  rangeSummary(@Query() q: TaskQueryDto) {
+    return this.tasks.rangeSummary(q);
+  }
+
   @Post()
   create(@Body() dto: CreateTaskDto, @CurrentUser() user: AuthUser) {
     return this.tasks.create(dto, user);

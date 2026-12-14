@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Repository, SelectQueryBuilder } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/decorators';
 import { Client } from '../entities/client.entity';
@@ -33,6 +33,33 @@ export class TasksService {
     private storage: StorageService,
   ) {}
 
+  /** Filtros comunes (asignado, prioridad, tipo, cliente) de list y rangeSummary. */
+  private applyBaseFilters(qb: SelectQueryBuilder<Task>, q: TaskQueryDto) {
+    if (q.assigneeId)
+      qb.andWhere('task.id IN (SELECT ta.task_id FROM task_assignees ta WHERE ta.user_id = :aid)', { aid: q.assigneeId });
+    if (q.priority) qb.andWhere('task.priority = :p', { p: q.priority });
+    if (q.typeId) qb.andWhere('task.type_id = :t', { t: q.typeId });
+    if (q.clientId) qb.andWhere('task.client_id = :cid', { cid: q.clientId });
+  }
+
+  private applyRange(qb: SelectQueryBuilder<Task>, column: 'createdAt' | 'completedAt', from?: string, to?: string) {
+    if (from) qb.andWhere(`task.${column} >= :from`, { from: new Date(from) });
+    if (to) qb.andWhere(`task.${column} <= :to`, { to: new Date(to) });
+  }
+
+  /** Tareas creadas y cerradas dentro del rango, respetando los demás filtros. */
+  async rangeSummary(q: TaskQueryDto) {
+    const count = async (column: 'createdAt' | 'completedAt') => {
+      const qb = this.tasks.createQueryBuilder('task');
+      this.applyBaseFilters(qb, q);
+      if (column === 'completedAt') qb.andWhere('task.completedAt IS NOT NULL');
+      this.applyRange(qb, column, q.from, q.to);
+      return qb.getCount();
+    };
+    const [created, closed] = await Promise.all([count('createdAt'), count('completedAt')]);
+    return { created, closed };
+  }
+
   async list(q: TaskQueryDto) {
     const qb = this.tasks
       .createQueryBuilder('task')
@@ -41,11 +68,15 @@ export class TasksService {
       .leftJoinAndSelect('task.createdBy', 'createdBy')
       .leftJoin('task.client', 'client')
       .addSelect(['client.id', 'client.name']);
-    if (q.assigneeId)
-      qb.andWhere('task.id IN (SELECT ta.task_id FROM task_assignees ta WHERE ta.user_id = :aid)', { aid: q.assigneeId });
-    if (q.priority) qb.andWhere('task.priority = :p', { p: q.priority });
-    if (q.typeId) qb.andWhere('task.type_id = :t', { t: q.typeId });
-    if (q.clientId) qb.andWhere('task.client_id = :cid', { cid: q.clientId });
+    this.applyBaseFilters(qb, q);
+    if (q.from || q.to) {
+      if (q.dateField === 'closed') {
+        qb.andWhere('task.completedAt IS NOT NULL');
+        this.applyRange(qb, 'completedAt', q.from, q.to);
+      } else {
+        this.applyRange(qb, 'createdAt', q.from, q.to);
+      }
+    }
     qb.orderBy('task.position', 'ASC').addOrderBy('task.createdAt', 'DESC');
     const rows = await qb.getMany();
     return rows.map((t) => this.present(t));

@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsArray, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 export const STATUSES = ['not_started', 'in_progress', 'completed'];
 export const PRIORITIES = ['high', 'medium', 'low'];
@@ -80,4 +80,15 @@ export class TaskQueryDto {
 
   @IsOptional() @IsUUID()
   clientId?: string;
+
+  /** Campo al que se aplica el rango en GET /tasks: fecha de creación o de cierre. */
+  @IsOptional() @IsIn(['created', 'closed'])
+  dateField?: string;
+
+  /** Límites del rango como instantes ISO (el cliente los calcula en su hora local). */
+  @IsOptional() @IsDateString()
+  from?: string;
+
+  @IsOptional() @IsDateString()
+  to?: string;
 }

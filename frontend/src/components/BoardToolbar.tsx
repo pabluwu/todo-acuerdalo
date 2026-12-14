@@ -4,6 +4,7 @@ import { AlarmClock, ArrowUpDown, CircleDot, Flag, Kanban, List, Plus, Tag, User
 import { icon } from '@/lib/icons';
 import { PRIORITIES, STATUSES, type TaskType, type UserLite } from '@/lib/types';
 import { Avatar } from './Avatar';
+import { DateRangePill, type DateField } from './DateRangePill';
 import { FilterPill } from './FilterPill';
 import { SORTS, type ListSort } from './TaskListView';
 
@@ -14,11 +15,15 @@ export interface Filters {
   due: '' | 'overdue' | 'soon';
   status: string;
   sort: ListSort;
+  /** Rango de fechas (yyyy-mm-dd, hora local) sobre creación o cierre. */
+  dateField: DateField;
+  from: string;
+  to: string;
 }
 export type BoardView = 'board' | 'list';
 
 /** Claves que cuentan como "filtro activo" (el orden no filtra). */
-export const FILTER_KEYS = ['assigneeId', 'priority', 'typeId', 'due', 'status'] as const;
+export const FILTER_KEYS = ['assigneeId', 'priority', 'typeId', 'due', 'status', 'from', 'to', 'dateField'] as const;
 
 /**
  * Hay filtros que acotan la vista. «Mis tareas» es el valor por defecto y no cuenta;
@@ -27,6 +32,7 @@ export const FILTER_KEYS = ['assigneeId', 'priority', 'typeId', 'due', 'status']
 export function isFiltered(filters: Filters, view: BoardView, meId: string | undefined): boolean {
   return FILTER_KEYS.some((k) => {
     if (k === 'assigneeId') return !!filters.assigneeId && filters.assigneeId !== meId;
+    if (k === 'dateField') return false; // solo cuenta con fechas elegidas
     return !!filters[k] && (k !== 'status' || view === 'list');
   });
 }
@@ -41,6 +47,7 @@ export function BoardToolbar({
   summary,
   onView,
   onChange,
+  onDates,
   onClear,
   onNew,
 }: {
@@ -50,9 +57,10 @@ export function BoardToolbar({
   meId: string | undefined;
   view: BoardView;
   mobile: boolean;
-  summary: { open: number; overdue: number } | null;
+  summary: { open: number; overdue: number; range?: { created: number; closed: number } } | null;
   onView: (v: BoardView) => void;
   onChange: (key: keyof Filters, value: string) => void;
+  onDates: (next: { field: DateField; from: string; to: string }) => void;
   onClear: () => void;
   onNew: () => void;
 }) {
@@ -70,6 +78,9 @@ export function BoardToolbar({
               <>
                 {summary.open} {summary.open === 1 ? 'abierta' : 'abiertas'}
                 {summary.overdue > 0 && <span className="text-red-700"> · {summary.overdue} {summary.overdue === 1 ? 'vencida' : 'vencidas'}</span>}
+                {summary.range && (
+                  <span className="text-zinc-700"> · {summary.range.created} {summary.range.created === 1 ? 'creada' : 'creadas'} · {summary.range.closed} {summary.range.closed === 1 ? 'cerrada' : 'cerradas'} en el rango</span>
+                )}
               </>
             )}
           </p>
@@ -126,6 +137,7 @@ export function BoardToolbar({
           onChange={(v) => onChange('typeId', v)}
           options={types.map((t) => ({ id: t.id, label: t.name }))}
         />
+        <DateRangePill field={filters.dateField} from={filters.from} to={filters.to} sheet={mobile} onChange={onDates} />
         {view === 'list' && (
           <FilterPill
             icon={CircleDot}

@@ -9,6 +9,7 @@ import { useToast } from '@/lib/toast';
 import type { ClientFile, ClientFolder, FolderListing } from '@/lib/types';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { EmptyState } from '../EmptyState';
+import { FilePreview } from '../FilePreview';
 import { NameDialog } from '../NameDialog';
 import { isUploading, plural, UploadList, type Upload as UploadItem } from '../UploadList';
 
@@ -38,6 +39,7 @@ export function ClientFiles({ clientId, clientName }: { clientId: string; client
   const [pending, setPending] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState<UploadItem[]>([]);
+  const [preview, setPreview] = useState<number | null>(null);
   const picker = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
@@ -58,6 +60,7 @@ export function ClientFiles({ clientId, clientName }: { clientId: string; client
   const goTo = (id: string | null) => router.push(`/clients/${clientId}?tab=archivos${id ? `&folder=${id}` : ''}`, { scroll: false });
   const here = listing?.folder?.name ?? clientName;
   const fileUrl = (f: ClientFile) => `/api/clients/${clientId}/files/${f.id}`;
+  const previewFiles = (listing?.files ?? []).map((f) => ({ id: f.id, name: f.originalName, mimeType: f.mimeType, size: f.size, url: fileUrl(f) }));
 
   function closeAll() {
     setPending(null);
@@ -204,10 +207,10 @@ export function ClientFiles({ clientId, clientName }: { clientId: string; client
               <button type="button" className="btn-ghost btn-icon btn-sm" aria-label={`Eliminar la carpeta ${f.name}`} onClick={() => setPending({ kind: 'delete-folder', folder: f })}><Trash2 {...icon} /></button>
             </li>
           ))}
-          {listing.files.map((f) => (
+          {listing.files.map((f, idx) => (
             <li key={f.id} className="flex items-center gap-2 px-3 py-2 sm:px-4">
               <FileText {...icon} className="shrink-0 text-zinc-400" />
-              <a href={fileUrl(f)} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 rounded py-1.5">
+              <a href={fileUrl(f)} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); setPreview(idx); }} className="min-w-0 flex-1 rounded py-1.5">
                 <span className="block truncate text-sm font-medium text-zinc-900 hover:underline">{f.originalName}</span>
                 <span className="block truncate text-xs tabular-nums text-zinc-500">
                   {formatSize(f.size)} · {f.uploadedBy?.name ?? 'Usuario eliminado'} · {formatDate(f.createdAt)}
@@ -220,6 +223,8 @@ export function ClientFiles({ clientId, clientName }: { clientId: string; client
           ))}
         </ul>
       )}
+
+      {preview !== null && <FilePreview files={previewFiles} index={preview} onClose={() => setPreview(null)} />}
 
       {nameDialog && (
         <NameDialog

@@ -7,6 +7,7 @@ import { icon } from '@/lib/icons';
 import { useToast } from '@/lib/toast';
 import type { Note, NoteFile } from '@/lib/types';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { FilePreview } from '../FilePreview';
 import { isUploading, plural, UploadList, type Upload as UploadItem } from '../UploadList';
 
 /** Archivos adjuntos de una nota, aparte del texto: los ve quien lee la nota y los gestiona quien la edita. */
@@ -20,6 +21,8 @@ export function NoteFiles({ note, onChange }: { note: Note; onChange: (files: No
   const canEdit = note.myAccess === 'owner' || note.myAccess === 'edit';
   const uploading = isUploading(uploads);
   const fileUrl = (f: NoteFile) => `/api/notes/${note.id}/files/${f.id}`;
+  const [preview, setPreview] = useState<number | null>(null);
+  const previewFiles = note.files.map((f) => ({ id: f.id, name: f.originalName, mimeType: f.mimeType, size: f.size, url: fileUrl(f) }));
 
   /** Un archivo por petición: así ninguna supera el límite de tamaño del servidor web. */
   async function upload(files: File[]) {
@@ -86,10 +89,10 @@ export function NoteFiles({ note, onChange }: { note: Note; onChange: (files: No
         <p className="text-sm text-zinc-500">Sin archivos. Adjunta documentos, imágenes o PDF relacionados con esta nota.</p>
       ) : (
         <ul className="divide-y divide-zinc-100">
-          {note.files.map((f) => (
+          {note.files.map((f, idx) => (
             <li key={f.id} className="flex items-center gap-2 py-1.5">
               <FileText {...icon} className="shrink-0 text-zinc-400" />
-              <a href={fileUrl(f)} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 rounded py-1">
+              <a href={fileUrl(f)} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); setPreview(idx); }} className="min-w-0 flex-1 rounded py-1">
                 <span className="block truncate text-sm font-medium text-zinc-900 hover:underline">{f.originalName}</span>
                 <span className="block truncate text-xs tabular-nums text-zinc-500">
                   {formatSize(f.size)} · {f.uploadedBy?.name ?? 'Usuario eliminado'} · {formatDate(f.createdAt)}
@@ -103,6 +106,8 @@ export function NoteFiles({ note, onChange }: { note: Note; onChange: (files: No
           ))}
         </ul>
       )}
+
+      {preview !== null && <FilePreview files={previewFiles} index={preview} onClose={() => setPreview(null)} />}
 
       {toUpload && (
         <ConfirmDialog
