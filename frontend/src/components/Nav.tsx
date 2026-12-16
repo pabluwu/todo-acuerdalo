@@ -9,7 +9,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { icon } from '@/lib/icons';
-import { MARKETING_HOME } from '@/lib/roles';
 import { useDismiss } from '@/lib/useDismiss';
 import { Avatar } from './Avatar';
 import { Logo } from './Logo';
@@ -24,8 +23,8 @@ const MAIN: NavItem[] = [
   { href: '/citas', label: 'Citas', icon: CalendarCheck },
   { href: '/publicaciones', label: 'Publicaciones', icon: Megaphone, shortLabel: 'Contenido' },
 ];
-// Marketing solo ve Publicaciones y Calendario
-const MARKETING: NavItem[] = [MAIN[5], MAIN[1]];
+// Marketing ve Tablero (solo sus tareas), Calendario y Publicaciones
+const MARKETING: NavItem[] = [MAIN[0], MAIN[1], MAIN[5]];
 const ADMIN: NavItem[] = [
   { href: '/admin/users', label: 'Usuarios', icon: Users },
   { href: '/admin/task-types', label: 'Tipos de tarea', icon: Tags },
@@ -176,7 +175,7 @@ function MobileTabBar({ path, pending, items }: { path: string; pending: number;
   return (
     <nav aria-label="Principal" className="tabbar">
       {/* clases completas: Tailwind no ve las que se arman dinámicamente */}
-      <div className={`mx-auto grid max-w-md ${items.length === MARKETING.length ? 'grid-cols-2' : 'grid-cols-6'}`}>
+      <div className={`mx-auto grid max-w-md ${items.length === MARKETING.length ? 'grid-cols-3' : 'grid-cols-6'}`}>
         {items.map((i) => {
           const active = isActive(path, i.href);
           return (
@@ -212,7 +211,7 @@ export function Nav() {
       <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/80">
         <div className="mx-auto flex h-14 max-w-[1400px] items-center justify-between gap-3 px-4 md:px-6">
           <div className="flex min-w-0 items-center gap-2 sm:gap-6">
-            <Link href={marketing ? MARKETING_HOME : '/'} className="shrink-0 rounded-md" aria-label={marketing ? 'Acuérdalo, ir a publicaciones' : 'Acuérdalo, ir al tablero'}>
+            <Link href="/" className="shrink-0 rounded-md" aria-label="Acuérdalo, ir al tablero">
               <Logo />
             </Link>
             <DesktopNav path={path} pending={pending} items={items} />

@@ -11,6 +11,7 @@ import { User } from '../entities/user.entity';
 import { storageKey } from '../storage/storage-key';
 import { StorageService } from '../storage/storage.service';
 import { Change } from '../tasks/task-changes';
+import { canSeeTask, involvesUser } from '../tasks/task-access';
 import { normalizeMentionIds } from './mentions';
 
 export function decodeName(name: string): string {
@@ -46,22 +47,25 @@ export class CommentsService {
     };
   }
 
-  async list(taskId: string) {
-    if (!(await this.tasks.exists({ where: { id: taskId } }))) throw new NotFoundException('Tarea no encontrada');
+  async list(taskId: string, actor: AuthUser) {
+    const task = await this.tasks.findOne({ where: { id: taskId } });
+    if (!task || !canSeeTask(task, actor)) throw new NotFoundException('Tarea no encontrada');
     const rows = await this.comments.find({ where: { taskId }, order: { createdAt: 'ASC' } });
     return rows.map((c) => this.present(c));
   }
 
   async create(taskId: string, body: string, files: Express.Multer.File[], actor: AuthUser, mentionIds?: string | string[]) {
     const task = await this.tasks.findOne({ where: { id: taskId } });
-    if (!task) throw new NotFoundException('Tarea no encontrada');
+    if (!task || !canSeeTask(task, actor)) throw new NotFoundException('Tarea no encontrada');
     const text = (body ?? '').trim();
     if (!text && files.length === 0) {
       throw new BadRequestException('El comentario no puede estar vacío');
     }
     // etiquetados: solo usuarios activos existentes (nunca el propio autor)
     const ids = normalizeMentionIds(mentionIds, actor.id);
-    const mentioned = ids.length ? await this.users.find({ where: { id: In(ids), isActive: true } }) : [];
+    const found = ids.length ? await this.users.find({ where: { id: In(ids), isActive: true } }) : [];
+    // un marketing ajeno a la tarea no se etiqueta: el correo de mención incluye el texto del comentario
+    const mentioned = found.filter((u) => u.role !== 'marketing' || involvesUser(task, u.id));
     // los archivos se suben antes de guardar el comentario; si algo falla se borran
     const stored = files.map((f) => ({ file: f, name: storageKey(`tareas/${taskId}`, decodeName(f.originalname)) }));
     let comment: Comment;
@@ -119,9 +123,15 @@ export class CommentsService {
     return presented;
   }
 
-  async getAttachment(id: string) {
+  async getAttachment(id: string, actor: AuthUser) {
     const a = await this.attachments.findOne({ where: { id } });
     if (!a) throw new NotFoundException('Adjunto no encontrado');
+    if (actor.role === 'marketing') {
+      // adjunto -> comentario -> tarea; la tarea se carga aparte para traer creador y asignados (relaciones eager)
+      const comment = await this.comments.findOne({ where: { id: a.commentId } });
+      const task = comment ? await this.tasks.findOne({ where: { id: comment.taskId } }) : null;
+      if (!task || !canSeeTask(task, actor)) throw new NotFoundException('Adjunto no encontrado');
+    }
     return { attachment: a, stream: await this.storage.getStream(a.storedName) };
   }
 }

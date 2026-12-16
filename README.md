@@ -34,7 +34,7 @@ Las migraciones de TypeORM se ejecutan automáticamente al arrancar el backend (
 ## Roles
 
 - **Administrador** y **Usuario**: acceso completo a la app (el administrador además gestiona usuarios, tipos, contactos y logs).
-- **Marketing**: solo usa *Publicaciones* y su calendario personal. Lo asigna un administrador en *Usuarios* (también en cuentas pendientes, antes de aprobarlas). Ve únicamente los eventos que creó o a los que lo invitaron, puede crear eventos e invitar al equipo, y no ve contactos externos, clientes, tareas, notas ni citas. En el backend el acceso es cerrado por defecto: `RolesGuard` responde 403 a Marketing en toda ruta que no lleve `@AllowMarketing()`. No participa en las citas ni bloquea su disponibilidad.
+- **Marketing**: usa el *Tablero*, *Publicaciones* y su calendario personal. Lo asigna un administrador en *Usuarios* (también en cuentas pendientes, antes de aprobarlas). En el tablero ve únicamente las tareas que creó o donde está asignado (una tarea ajena responde 404, también en comentarios y adjuntos); puede crearlas, editarlas, moverlas, comentar y adjuntar, pero solo elimina las que creó, y no ve el cliente de la tarea. En el calendario ve únicamente los eventos que creó o a los que lo invitaron, y puede crear eventos e invitar al equipo; las tareas no aparecen en su calendario. No ve contactos externos, clientes, notas ni citas. En el backend el acceso es cerrado por defecto: `RolesGuard` responde 403 a Marketing en toda ruta que no lleve `@AllowMarketing()`. No participa en las citas ni bloquea su disponibilidad.
 
 ## Publicaciones: cuándo se puede publicar
 

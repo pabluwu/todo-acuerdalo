@@ -12,6 +12,7 @@ import { User } from '../entities/user.entity';
 import { StorageService } from '../storage/storage.service';
 import { CreateTaskDto, MoveTaskDto, TaskQueryDto, UpdateTaskDto } from './tasks.dto';
 import { applyStatusDates, detectChanges, newlyAssigned, snapshotTask } from './task-changes';
+import { canSeeTask } from './task-access';
 
 function parseDate(v: string | null | undefined): Date | null {
   if (v === null || v === undefined || v === '') return null;
@@ -33,13 +34,33 @@ export class TasksService {
     private storage: StorageService,
   ) {}
 
-  /** Filtros comunes (asignado, prioridad, tipo, cliente) de list y rangeSummary. */
-  private applyBaseFilters(qb: SelectQueryBuilder<Task>, q: TaskQueryDto) {
+  private isMarketing(actor: AuthUser) {
+    return actor.role === 'marketing';
+  }
+
+  /** Marketing no ve clientes: la respuesta HTTP lleva `client: null` (la auditoría y los eventos usan el objeto completo). */
+  private forActor<T extends { client: unknown }>(presented: T, actor: AuthUser): T {
+    return this.isMarketing(actor) ? { ...presented, client: null } : presented;
+  }
+
+  /** Tarea ajena a marketing: se responde como si no existiera, antes de escribir o emitir nada. */
+  private assertVisible(task: Task, actor: AuthUser) {
+    if (!canSeeTask(task, actor)) throw new NotFoundException('Tarea no encontrada');
+  }
+
+  /** Filtros comunes (asignado, prioridad, tipo, cliente) de list y rangeSummary. Marketing queda acotado a sus tareas. */
+  private applyBaseFilters(qb: SelectQueryBuilder<Task>, q: TaskQueryDto, actor: AuthUser) {
+    const marketing = this.isMarketing(actor);
+    if (marketing)
+      qb.andWhere(
+        '(task.created_by = :mkMe OR task.id IN (SELECT mta.task_id FROM task_assignees mta WHERE mta.user_id = :mkMe))',
+        { mkMe: actor.id },
+      );
     if (q.assigneeId)
       qb.andWhere('task.id IN (SELECT ta.task_id FROM task_assignees ta WHERE ta.user_id = :aid)', { aid: q.assigneeId });
     if (q.priority) qb.andWhere('task.priority = :p', { p: q.priority });
     if (q.typeId) qb.andWhere('task.type_id = :t', { t: q.typeId });
-    if (q.clientId) qb.andWhere('task.client_id = :cid', { cid: q.clientId });
+    if (q.clientId && !marketing) qb.andWhere('task.client_id = :cid', { cid: q.clientId });
   }
 
   private applyRange(qb: SelectQueryBuilder<Task>, column: 'createdAt' | 'completedAt', from?: string, to?: string) {
@@ -48,10 +69,10 @@ export class TasksService {
   }
 
   /** Tareas creadas y cerradas dentro del rango, respetando los demás filtros. */
-  async rangeSummary(q: TaskQueryDto) {
+  async rangeSummary(q: TaskQueryDto, actor: AuthUser) {
     const count = async (column: 'createdAt' | 'completedAt') => {
       const qb = this.tasks.createQueryBuilder('task');
-      this.applyBaseFilters(qb, q);
+      this.applyBaseFilters(qb, q, actor);
       if (column === 'completedAt') qb.andWhere('task.completedAt IS NOT NULL');
       this.applyRange(qb, column, q.from, q.to);
       return qb.getCount();
@@ -60,7 +81,7 @@ export class TasksService {
     return { created, closed };
   }
 
-  async list(q: TaskQueryDto) {
+  async list(q: TaskQueryDto, actor: AuthUser) {
     const qb = this.tasks
       .createQueryBuilder('task')
       .leftJoinAndSelect('task.assignees', 'assignee')
@@ -68,7 +89,7 @@ export class TasksService {
       .leftJoinAndSelect('task.createdBy', 'createdBy')
       .leftJoin('task.client', 'client')
       .addSelect(['client.id', 'client.name']);
-    this.applyBaseFilters(qb, q);
+    this.applyBaseFilters(qb, q, actor);
     if (q.from || q.to) {
       if (q.dateField === 'closed') {
         qb.andWhere('task.completedAt IS NOT NULL');
@@ -79,11 +100,13 @@ export class TasksService {
     }
     qb.orderBy('task.position', 'ASC').addOrderBy('task.createdAt', 'DESC');
     const rows = await qb.getMany();
-    return rows.map((t) => this.present(t));
+    return rows.map((t) => this.forActor(this.present(t), actor));
   }
 
-  async get(id: string) {
-    return this.present(await this.getOrFail(id));
+  async get(id: string, actor: AuthUser) {
+    const task = await this.getOrFail(id);
+    this.assertVisible(task, actor);
+    return this.forActor(this.present(task), actor);
   }
 
   async getOrFail(id: string): Promise<Task> {
@@ -144,7 +167,7 @@ export class TasksService {
 
   async create(dto: CreateTaskDto, actor: AuthUser) {
     const type = await this.loadType(dto.typeId);
-    const client = dto.clientId ? await this.loadClient(dto.clientId) : null;
+    const client = dto.clientId && !this.isMarketing(actor) ? await this.loadClient(dto.clientId) : null;
     const assignees = await this.loadAssignees(dto.assigneeIds ?? []);
     const status = (dto.status ?? 'not_started') as TaskStatus;
     const dates = { startedAt: null as Date | null, completedAt: null as Date | null };
@@ -176,11 +199,13 @@ export class TasksService {
         newAssignees: assignees.map((u) => ({ id: u.id, name: u.name, email: u.email, isActive: u.isActive })),
       });
     }
-    return presented;
+    return this.forActor(presented, actor);
   }
 
   async update(id: string, dto: UpdateTaskDto, actor: AuthUser) {
     const task = await this.getOrFail(id);
+    // la visibilidad se comprueba con el estado previo al cambio
+    this.assertVisible(task, actor);
     const before = snapshotTask(task);
     const beforePresented = this.present(task);
 
@@ -192,7 +217,7 @@ export class TasksService {
       task.type = type;
       task.typeId = type.id;
     }
-    if (dto.clientId !== undefined && dto.clientId !== task.clientId) {
+    if (dto.clientId !== undefined && dto.clientId !== task.clientId && !this.isMarketing(actor)) {
       task.client = dto.clientId ? await this.loadClient(dto.clientId) : null;
       task.clientId = task.client?.id ?? null;
     }
@@ -221,11 +246,12 @@ export class TasksService {
 
     await this.audit.log(actor, 'task.update', 'task', id, beforePresented, presented);
     this.emitChanges(updated, actor, changes, added);
-    return presented;
+    return this.forActor(presented, actor);
   }
 
   async move(id: string, dto: MoveTaskDto, actor: AuthUser) {
     const task = await this.getOrFail(id);
+    this.assertVisible(task, actor);
     const before = snapshotTask(task);
     const beforePresented = this.present(task);
 
@@ -259,11 +285,12 @@ export class TasksService {
     const presented = this.present(updated);
     await this.audit.log(actor, 'task.move', 'task', id, beforePresented, presented);
     this.emitChanges(updated, actor, changes, []);
-    return presented;
+    return this.forActor(presented, actor);
   }
 
   async remove(id: string, actor: AuthUser) {
     const task = await this.getOrFail(id);
+    this.assertVisible(task, actor);
     if (task.createdById !== actor.id && actor.role !== 'admin')
       throw new ForbiddenException('Solo el creador o un administrador puede eliminar la tarea');
     const comments = await this.comments.find({ where: { taskId: id } });

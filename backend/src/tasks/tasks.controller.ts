@@ -1,20 +1,22 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { AuthUser, CurrentUser } from '../common/decorators';
+import { AllowMarketing, AuthUser, CurrentUser } from '../common/decorators';
 import { CreateTaskDto, MoveTaskDto, TaskQueryDto, UpdateTaskDto } from './tasks.dto';
 import { TasksService } from './tasks.service';
 
+/** Marketing accede, pero el servicio lo acota a las tareas que creó o donde está asignado. */
+@AllowMarketing()
 @Controller('tasks')
 export class TasksController {
   constructor(private tasks: TasksService) {}
 
   @Get()
-  list(@Query() q: TaskQueryDto) {
-    return this.tasks.list(q);
+  list(@Query() q: TaskQueryDto, @CurrentUser() user: AuthUser) {
+    return this.tasks.list(q, user);
   }
 
   @Get('range-summary')
-  rangeSummary(@Query() q: TaskQueryDto) {
-    return this.tasks.rangeSummary(q);
+  rangeSummary(@Query() q: TaskQueryDto, @CurrentUser() user: AuthUser) {
+    return this.tasks.rangeSummary(q, user);
   }
 
   @Post()
@@ -23,8 +25,8 @@ export class TasksController {
   }
 
   @Get(':id')
-  get(@Param('id', ParseUUIDPipe) id: string) {
-    return this.tasks.get(id);
+  get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.tasks.get(id, user);
   }
 
   @Patch(':id/move')

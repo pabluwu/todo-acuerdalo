@@ -78,7 +78,8 @@ export function renderBody(body: string, users: UserLite[]) {
   );
 }
 
-export function Comments({ taskId, users }: { taskId: string; users: UserLite[] }) {
+/** `involvedIds`: creador y asignados de la tarea; Marketing solo se menciona si está entre ellos. */
+export function Comments({ taskId, users, involvedIds = [] }: { taskId: string; users: UserLite[]; involvedIds?: string[] }) {
   const toast = useToast();
   const headingId = useId();
   const [comments, setComments] = useState<Comment[]>([]);
@@ -99,7 +100,7 @@ export function Comments({ taskId, users }: { taskId: string; users: UserLite[] 
   const [active, setActive] = useState(0);
 
   const options = menu
-    ? withoutMarketing(users).filter((u) => { const q = norm(menu.query); return norm(u.name).includes(q) || norm(u.email).includes(q); }).slice(0, 6)
+    ? withoutMarketing(users, involvedIds).filter((u) => { const q = norm(menu.query); return norm(u.name).includes(q) || norm(u.email).includes(q); }).slice(0, 6)
     : [];
   const open = menu !== null && options.length > 0;
 

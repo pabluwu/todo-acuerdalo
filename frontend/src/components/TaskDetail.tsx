@@ -8,7 +8,7 @@ import { useAuth } from '@/lib/auth-context';
 import { icon } from '@/lib/icons';
 import { useToast } from '@/lib/toast';
 import { PRIORITIES, STATUSES, type Task, type TaskType, type UserLite } from '@/lib/types';
-import { withoutMarketing } from '@/lib/roles';
+import { involvesUser } from '@/lib/roles';
 import { AssigneePicker } from './AssigneePicker';
 import { Comments } from './Comments';
 import { Field } from './Field';
@@ -77,6 +77,13 @@ export function TaskDetail({
     setSaveState('saving');
     try {
       const updated = await api<Task>(`/tasks/${taskId}`, { method: 'PATCH', body: patch });
+      // Marketing que se quita de una tarea ajena pierde el acceso: se cierra el detalle y se quita del tablero
+      if (user?.role === 'marketing' && !involvesUser(updated, user.id)) {
+        setSaveState('idle');
+        toast('Cambio guardado. Ya no tienes acceso a esta tarea', 'success');
+        onDeleted(taskId);
+        return;
+      }
       sync(updated);
       onChanged?.(updated);
       setSaveState('saved');
@@ -208,12 +215,12 @@ export function TaskDetail({
               )}
             </Field>
             <Field label="Asignados" className={`col-span-2 ${page ? 'lg:col-span-4' : ''}`}>
-              {(p) => <AssigneePicker id={p.id} users={withoutMarketing(users, task.assignees.map((a) => a.id))} value={task.assignees.map((a) => a.id)} onCommit={(ids) => save({ assigneeIds: ids })} />}
+              {(p) => <AssigneePicker id={p.id} users={users} value={task.assignees.map((a) => a.id)} onCommit={(ids) => save({ assigneeIds: ids })} />}
             </Field>
           </div>
 
           <hr className="border-zinc-100" />
-          <Comments taskId={task.id} users={users} />
+          <Comments taskId={task.id} users={users} involvedIds={[...(task.createdBy ? [task.createdBy.id] : []), ...task.assignees.map((a) => a.id)]} />
 
           {canDelete && (
             <div className="border-t border-zinc-100 pt-6">
