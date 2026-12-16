@@ -27,7 +27,7 @@ Navegador ──► sitio externo /api/citas/* (servidor, agrega X-Api-Key) ─�
 
 ## Reglas de negocio
 
-- Bloques de **30 minutos**, de **lunes a viernes**, de **09:00 a 18:00** (hora de Santiago).
+- Bloques de **1 hora** en punto (09:00-10:00, 10:00-11:00, … 17:00-18:00), de **lunes a viernes**, de **09:00 a 18:00** (hora de Santiago).
 - Ventana: desde **mañana** hasta **hoy + 30 días**. El día en curso nunca se ofrece.
 - Un bloque está disponible si al menos una persona del equipo está libre y no hay otra cita en ese horario. El backend ya resuelve esto: el sitio solo muestra lo que recibe.
 - Toda cita creada por esta API queda en estado **`solicitada`**. El equipo la pasa a **`aceptada`** (cuando se confirma el pago) o **`cancelada`** de forma manual.
@@ -56,8 +56,8 @@ Respuesta `200`:
   {
     "date": "2026-12-01",
     "slots": [
-      { "start": "2026-12-01T12:00:00.000Z", "end": "2026-12-01T12:30:00.000Z" },
-      { "start": "2026-12-01T12:30:00.000Z", "end": "2026-12-01T13:00:00.000Z" }
+      { "start": "2026-12-01T12:00:00.000Z", "end": "2026-12-01T13:00:00.000Z" },
+      { "start": "2026-12-01T13:00:00.000Z", "end": "2026-12-01T14:00:00.000Z" }
     ]
   }
 ]
@@ -92,12 +92,12 @@ Content-Type: application/json
 | `description` | texto, máximo 2000 caracteres |
 | `startAt` | debe ser **exactamente** el `start` de un bloque recibido en `/availability` |
 
-La duración no se envía: siempre es un bloque de 30 min. El campo de origen tampoco se envía: el backend marca la cita como externa automáticamente.
+La duración no se envía: siempre es un bloque de 1 hora, en punto. El campo de origen tampoco se envía: el backend marca la cita como externa automáticamente.
 
 Respuesta `201`:
 
 ```json
-{ "id": "de03521e-…", "status": "solicitada", "startAt": "2026-12-01T12:00:00.000Z", "endAt": "2026-12-01T12:30:00.000Z" }
+{ "id": "de03521e-…", "status": "solicitada", "startAt": "2026-12-01T12:00:00.000Z", "endAt": "2026-12-01T13:00:00.000Z" }
 ```
 
 ### Errores

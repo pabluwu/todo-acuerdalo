@@ -11,11 +11,14 @@ export interface AppointmentConfig {
   windowDays: number;
 }
 
+/** Duración mínima de una cita: aunque el entorno pida menos, los bloques son de al menos 1 hora. */
+export const MIN_SLOT_MINUTES = 60;
+
 export const DEFAULT_APPOINTMENT_CONFIG: AppointmentConfig = {
   timeZone: 'America/Santiago',
   dayStartMin: 9 * 60,
   dayEndMin: 18 * 60,
-  slotMinutes: 30,
+  slotMinutes: MIN_SLOT_MINUTES,
   windowDays: 30,
 };
 
@@ -31,14 +34,14 @@ function parsePositive(value: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-/** Lee la configuración desde las variables de entorno; los valores inválidos caen al predeterminado. */
+/** Lee la configuración desde las variables de entorno; los valores inválidos caen al predeterminado y la duración del bloque nunca baja de MIN_SLOT_MINUTES. */
 export function readAppointmentConfig(get: (key: string) => string | undefined): AppointmentConfig {
   const d = DEFAULT_APPOINTMENT_CONFIG;
   const cfg: AppointmentConfig = {
     timeZone: get('APP_TIMEZONE') || d.timeZone,
     dayStartMin: parseClock(get('APPOINTMENT_DAY_START'), d.dayStartMin),
     dayEndMin: parseClock(get('APPOINTMENT_DAY_END'), d.dayEndMin),
-    slotMinutes: parsePositive(get('APPOINTMENT_SLOT_MINUTES'), d.slotMinutes),
+    slotMinutes: Math.max(MIN_SLOT_MINUTES, parsePositive(get('APPOINTMENT_SLOT_MINUTES'), d.slotMinutes)),
     windowDays: parsePositive(get('APPOINTMENT_WINDOW_DAYS'), d.windowDays),
   };
   return cfg.dayEndMin > cfg.dayStartMin ? cfg : { ...cfg, dayStartMin: d.dayStartMin, dayEndMin: d.dayEndMin };

@@ -9,7 +9,7 @@ const user = (id: string) => ({ id, name: `User ${id}`, email: `${id}@t.com`, is
 function makeAppointment(over: any = {}) {
   return {
     id: 'ap1', eventId: 'e1', clientName: 'Cliente', clientEmail: 'c@x.com', clientPhone: '+56911112222', description: 'Caso',
-    startAt: new Date(SLOT), endAt: new Date('2026-10-13T12:30:00Z'), status: 'solicitada', origin: 'external',
+    startAt: new Date(SLOT), endAt: new Date('2026-10-13T13:00:00Z'), status: 'solicitada', origin: 'external',
     statusChangedAt: null, statusChangedById: null, createdAt: new Date(), updatedAt: new Date(), ...over,
   };
 }
@@ -39,7 +39,7 @@ function setup(opts: { appointment?: any; events?: any[]; taken?: any[]; saveErr
   const eventsService: any = {
     remove: jest.fn(async () => ({ ok: true })),
     getOrFail: jest.fn(async () => ({
-      id: 'e-new', title: 'Cita: Ana', description: '', location: '', startAt: new Date(SLOT), endAt: new Date('2026-10-13T12:30:00Z'),
+      id: 'e-new', title: 'Cita: Ana', description: '', location: '', startAt: new Date(SLOT), endAt: new Date('2026-10-13T13:00:00Z'),
       allDay: false, participants: [user('a'), user('b')], createdBy: null,
     })),
   };
@@ -58,7 +58,7 @@ describe('AppointmentsService.createPublic', () => {
   it('crea evento y cita externa, con todos los usuarios activos, y emite los avisos', async () => {
     const { svc, manager, emitter, audit, contacts } = setup();
     const res = await svc.createPublic(dto(), NOW);
-    expect(res).toEqual({ id: 'ap-new', status: 'solicitada', startAt: SLOT, endAt: '2026-10-13T12:30:00.000Z' });
+    expect(res).toEqual({ id: 'ap-new', status: 'solicitada', startAt: SLOT, endAt: '2026-10-13T13:00:00.000Z' });
     expect(contacts.resolve).toHaveBeenCalledWith([{ name: 'Ana', email: 'ana@x.com' }], null);
     const [, eventData] = manager.save.mock.calls[0];
     expect(eventData).toMatchObject({ title: 'Cita: Ana', createdById: null, allDay: false });
@@ -72,7 +72,7 @@ describe('AppointmentsService.createPublic', () => {
   });
 
   it('409 si el bloque ya lo ocupa otra cita activa', async () => {
-    const { svc, dataSource } = setup({ taken: [{ startAt: new Date(SLOT), endAt: new Date('2026-10-13T12:30:00Z') }] });
+    const { svc, dataSource } = setup({ taken: [{ startAt: new Date(SLOT), endAt: new Date('2026-10-13T13:00:00Z') }] });
     await expect(svc.createPublic(dto(), NOW)).rejects.toBeInstanceOf(ConflictException);
     expect(dataSource.transaction).not.toHaveBeenCalled();
   });
@@ -95,6 +95,7 @@ describe('AppointmentsService.createPublic', () => {
       '2026-10-12T19:00:00.000Z', // hoy 16:00
       '2026-10-17T12:00:00.000Z', // sábado
       '2026-10-13T12:10:00.000Z', // desalineado
+      '2026-10-13T12:30:00.000Z', // 09:30: ya no es un bloque (los bloques son de 1 hora en punto)
       '2026-10-13T08:00:00.000Z', // antes de las 09:00 locales
       '2026-12-15T12:00:00.000Z', // fuera de la ventana
     ]) {

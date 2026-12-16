@@ -22,11 +22,12 @@ describe('generateSlots', () => {
     }
   });
 
-  it('18 bloques de 30 minutos por día, entre 09:00 y 18:00', () => {
+  it('9 bloques de 1 hora en punto por día, entre 09:00 y 18:00', () => {
     const [day] = generateSlots(NOW, cfg);
-    expect(day.slots).toHaveLength(18);
+    expect(day.slots).toHaveLength(9);
     expect(day.slots[0].start.toISOString()).toBe('2026-10-13T12:00:00.000Z'); // 09:00 Santiago (UTC-3)
-    expect(day.slots[17].end.toISOString()).toBe('2026-10-13T21:00:00.000Z'); // 18:00
+    expect(day.slots[0].end.toISOString()).toBe('2026-10-13T13:00:00.000Z'); // 10:00
+    expect(day.slots[8].end.toISOString()).toBe('2026-10-13T21:00:00.000Z'); // 18:00
   });
 
   it('si hoy es sábado, el primer día es el lunes', () => {
@@ -64,21 +65,20 @@ describe('computeAvailability', () => {
   it('un bloque ocupado por uno de dos usuarios sigue disponible', () => {
     const days = computeAvailability(NOW, cfg, users, [blocked(['a'])], []);
     expect(slotStarts(days)).toContain('2026-10-13T13:00:00.000Z');
-    expect(slotStarts(days)).toContain('2026-10-13T13:30:00.000Z');
   });
 
   it('un bloque ocupado por ambos usuarios no se ofrece', () => {
     const days = computeAvailability(NOW, cfg, users, [blocked(['a', 'b'])], []);
     expect(slotStarts(days)).not.toContain('2026-10-13T13:00:00.000Z');
-    expect(slotStarts(days)).not.toContain('2026-10-13T13:30:00.000Z');
-    expect(slotStarts(days)).toContain('2026-10-13T12:30:00.000Z'); // termina justo cuando empieza el evento
+    expect(slotStarts(days)).toContain('2026-10-13T12:00:00.000Z'); // termina justo cuando empieza el evento
     expect(slotStarts(days)).toContain('2026-10-13T14:00:00.000Z'); // empieza justo cuando termina
   });
 
   it('un evento solapado a medias bloquea el bloque', () => {
     const days = computeAvailability(NOW, cfg, ['a'], [ev('2026-10-13T13:15:00Z', '2026-10-13T13:45:00Z', ['a'])], []);
     expect(slotStarts(days)).not.toContain('2026-10-13T13:00:00.000Z');
-    expect(slotStarts(days)).not.toContain('2026-10-13T13:30:00.000Z');
+    expect(slotStarts(days)).toContain('2026-10-13T12:00:00.000Z');
+    expect(slotStarts(days)).toContain('2026-10-13T14:00:00.000Z');
   });
 
   it('un evento de todo el día bloquea el día completo de ese usuario', () => {
@@ -100,10 +100,17 @@ describe('computeAvailability', () => {
   });
 
   it('una cita activa ocupa el bloque', () => {
-    const appt = { startAt: new Date('2026-10-13T12:00:00Z'), endAt: new Date('2026-10-13T12:30:00Z') };
+    const appt = { startAt: new Date('2026-10-13T12:00:00Z'), endAt: new Date('2026-10-13T13:00:00Z') };
     const days = computeAvailability(NOW, cfg, users, [], [appt]);
     expect(slotStarts(days)).not.toContain('2026-10-13T12:00:00.000Z');
-    expect(slotStarts(days)).toContain('2026-10-13T12:30:00.000Z');
+    expect(slotStarts(days)).toContain('2026-10-13T13:00:00.000Z');
+  });
+
+  it('una cita antigua de 30 min (09:30-10:00) bloquea la hora 09:00-10:00 pero no la siguiente', () => {
+    const legacy = { startAt: new Date('2026-10-13T12:30:00Z'), endAt: new Date('2026-10-13T13:00:00Z') };
+    const days = computeAvailability(NOW, cfg, users, [], [legacy]);
+    expect(slotStarts(days)).not.toContain('2026-10-13T12:00:00.000Z');
+    expect(slotStarts(days)).toContain('2026-10-13T13:00:00.000Z');
   });
 
   it('sin citas activas (la cancelada no se pasa) el bloque queda libre', () => {
@@ -125,6 +132,11 @@ describe('readAppointmentConfig', () => {
       APPOINTMENT_DAY_START: '10:00', APPOINTMENT_DAY_END: '14:30', APPOINTMENT_SLOT_MINUTES: '60', APPOINTMENT_WINDOW_DAYS: '14',
     };
     expect(readAppointmentConfig((k) => env[k])).toMatchObject({ dayStartMin: 600, dayEndMin: 870, slotMinutes: 60, windowDays: 14 });
+  });
+
+  it('el bloque nunca baja de 60 minutos: 30 en el entorno queda en 60 y 90 se respeta', () => {
+    expect(readAppointmentConfig((k) => ({ APPOINTMENT_SLOT_MINUTES: '30' } as Record<string, string>)[k]).slotMinutes).toBe(60);
+    expect(readAppointmentConfig((k) => ({ APPOINTMENT_SLOT_MINUTES: '90' } as Record<string, string>)[k]).slotMinutes).toBe(90);
   });
 
   it('ignora valores inválidos', () => {
