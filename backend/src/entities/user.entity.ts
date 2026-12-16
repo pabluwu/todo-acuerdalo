@@ -1,6 +1,6 @@
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
 
-export type Role = 'admin' | 'user';
+export type Role = 'admin' | 'user' | 'marketing';
 
 @Entity('users')
 export class User {

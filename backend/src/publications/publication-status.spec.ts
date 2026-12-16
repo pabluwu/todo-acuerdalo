@@ -1,5 +1,5 @@
 import {
-  allApproved, approvalCounts, canDecide, canUploadVersion, normalizePlatforms, reconcileStatus, reorderIds,
+  allApproved, approvalCounts, canDecide, canUploadVersion, changesRequestedBy, normalizePlatforms, reconcileStatus, reorderIds,
   statusAfterUpload, transition, validateVersionFiles,
 } from './publication-status';
 
@@ -35,6 +35,20 @@ describe('approvalCounts / allApproved', () => {
 
   it('un revisor inactivo no bloquea', () => {
     expect(allApproved([rev('a'), rev('b', false)], [dec('a')])).toBe(true);
+  });
+});
+
+describe('changesRequestedBy', () => {
+  it('lista revisores activos con cambios pedidos', () => {
+    expect(changesRequestedBy([rev('a'), rev('b')], [dec('a', 'cambios'), dec('b')])).toEqual(['a']);
+  });
+
+  it('ignora a un revisor inactivo o a quien ya no es revisor', () => {
+    expect(changesRequestedBy([rev('a', false), rev('b')], [dec('a', 'cambios'), dec('x', 'cambios')])).toEqual([]);
+  });
+
+  it('sin decisiones no hay cambios pedidos', () => {
+    expect(changesRequestedBy([rev('a')], [])).toEqual([]);
   });
 });
 
@@ -88,9 +102,24 @@ describe('reconcileStatus', () => {
 });
 
 describe('transition', () => {
-  it('publicar solo desde por publicar y fija la fecha', () => {
-    expect(transition('por_publicar', 'publish', null)).toMatchObject({ ok: true, status: 'publicada', setPublishedAt: true });
-    for (const s of ['idea', 'edicion', 'publicada', 'cancelada'] as const) expect(transition(s, 'publish', null).ok).toBe(false);
+  const ok = { hasVersion: true, changesRequested: [] as string[] };
+
+  it('publicar desde por publicar o edición y fija la fecha', () => {
+    expect(transition('por_publicar', 'publish', null, ok)).toMatchObject({ ok: true, status: 'publicada', setPublishedAt: true });
+    expect(transition('edicion', 'publish', null, ok)).toMatchObject({ ok: true, status: 'publicada', setPublishedAt: true });
+    for (const s of ['idea', 'publicada', 'cancelada'] as const) expect(transition(s, 'publish', null, ok).ok).toBe(false);
+  });
+
+  it('publicar en edición sin versión se rechaza', () => {
+    const r = transition('edicion', 'publish', null, { ...ok, hasVersion: false });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toMatch(/versión/);
+  });
+
+  it('publicar con cambios pedidos se rechaza', () => {
+    const r = transition('edicion', 'publish', null, { ...ok, changesRequested: ['a'] });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toMatch(/cambios/);
   });
 
   it('cancelar desde cualquier estado menos cancelada, guardando el origen', () => {
@@ -121,7 +150,7 @@ describe('transition', () => {
   });
 
   it('los rechazos traen mensaje en español', () => {
-    const r = transition('idea', 'publish', null);
+    const r = transition('idea', 'publish', null, ok);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.message).toMatch(/Por publicar/);
   });

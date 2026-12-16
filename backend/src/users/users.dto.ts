@@ -4,8 +4,8 @@ export class UpdateUserDto {
   @IsOptional() @IsBoolean()
   isActive?: boolean;
 
-  @IsOptional() @IsIn(['admin', 'user'])
-  role?: 'admin' | 'user';
+  @IsOptional() @IsIn(['admin', 'user', 'marketing'])
+  role?: 'admin' | 'user' | 'marketing';
 
   @IsOptional()
   @IsArray({ message: 'La lista de copias no es válida' })

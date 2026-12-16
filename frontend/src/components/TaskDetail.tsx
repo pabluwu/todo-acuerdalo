@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth-context';
 import { icon } from '@/lib/icons';
 import { useToast } from '@/lib/toast';
 import { PRIORITIES, STATUSES, type Task, type TaskType, type UserLite } from '@/lib/types';
+import { withoutMarketing } from '@/lib/roles';
 import { AssigneePicker } from './AssigneePicker';
 import { Comments } from './Comments';
 import { Field } from './Field';
@@ -207,7 +208,7 @@ export function TaskDetail({
               )}
             </Field>
             <Field label="Asignados" className={`col-span-2 ${page ? 'lg:col-span-4' : ''}`}>
-              {(p) => <AssigneePicker id={p.id} users={users} value={task.assignees.map((a) => a.id)} onCommit={(ids) => save({ assigneeIds: ids })} />}
+              {(p) => <AssigneePicker id={p.id} users={withoutMarketing(users, task.assignees.map((a) => a.id))} value={task.assignees.map((a) => a.id)} onCommit={(ids) => save({ assigneeIds: ids })} />}
             </Field>
           </div>
 

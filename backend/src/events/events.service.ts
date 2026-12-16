@@ -129,11 +129,21 @@ export class EventsService {
     };
   }
 
+  /** Marketing solo ve su propio calendario y no los contactos externos; el resto de las respuestas no cambia. */
+  private isMarketing(actor: AuthUser) {
+    return actor.role === 'marketing';
+  }
+
+  private forActor<T extends { externalContacts: unknown[] }>(presented: T, actor: AuthUser): T {
+    return this.isMarketing(actor) ? { ...presented, externalContacts: [] } : presented;
+  }
+
   async list(q: EventQueryDto, actor: AuthUser) {
     const { start: from, end: to } = parseRange(q.from, q.to);
+    const marketing = this.isMarketing(actor);
     let userIds = parseIds(q.userIds, 'usuarios');
-    if (q.mine === 'true') userIds = [actor.id];
-    const contactIds = parseIds(q.contactIds, 'contactos');
+    if (q.mine === 'true' || marketing) userIds = [actor.id];
+    const contactIds = marketing ? [] : parseIds(q.contactIds, 'contactos');
 
     const qb = this.events
       .createQueryBuilder('e')
@@ -155,7 +165,7 @@ export class EventsService {
       });
     }
     qb.orderBy('e.start_at', 'ASC').addOrderBy('e.created_at', 'ASC');
-    return (await qb.getMany()).map((e) => this.present(e));
+    return (await qb.getMany()).map((e) => this.forActor(this.present(e), actor));
   }
 
   /** Reuniones de un cliente: eventos que incluyen su contacto vinculado, las más recientes primero. */
@@ -174,8 +184,15 @@ export class EventsService {
     return { contact: presentContact(contact), events: rows.map((e) => this.present(e)) };
   }
 
-  async get(id: string) {
-    return this.present(await this.getOrFail(id));
+  async get(id: string, actor: AuthUser) {
+    const event = await this.getOrFail(id);
+    // mismo mensaje que si no existiera, para no revelar eventos ajenos
+    if (this.isMarketing(actor) && !this.involves(event, actor.id)) throw new NotFoundException('Evento no encontrado');
+    return this.forActor(this.present(event), actor);
+  }
+
+  private involves(e: Pick<CalendarEvent, 'createdById' | 'participants'>, userId: string) {
+    return e.createdById === userId || (e.participants ?? []).some((p) => p.id === userId);
   }
 
   async getOrFail(id: string): Promise<CalendarEvent> {
@@ -256,7 +273,7 @@ export class EventsService {
   async create(dto: CreateEventDto, actor: AuthUser) {
     const { start, end } = parseRange(dto.startAt, dto.endAt);
     const participants = await this.loadParticipants(dto.participantIds ?? []);
-    const externals = await this.contacts.resolve(dto.externalContacts ?? [], actor);
+    const externals = await this.contacts.resolve(this.isMarketing(actor) ? [] : dto.externalContacts ?? [], actor);
     const allDay = dto.allDay ?? false;
     const base = {
       title: dto.title.trim(),
@@ -308,7 +325,7 @@ export class EventsService {
         newParticipants: participants.map(person),
       });
     }
-    return presented;
+    return this.forActor(presented, actor);
   }
 
   /**
@@ -316,6 +333,12 @@ export class EventsService {
    * o `all` (toda la serie). En un evento suelto se ignora.
    */
   async update(id: string, dto: UpdateEventDto, actor: AuthUser, scope: EventScope = 'this') {
+    // Marketing no ve los contactos externos: ignorarlos antes de cualquier rama evita borrar los existentes
+    const safe = this.isMarketing(actor) ? { ...dto, externalContacts: undefined } : dto;
+    return this.forActor(await this.updateEvent(id, safe, actor, scope), actor);
+  }
+
+  private async updateEvent(id: string, dto: UpdateEventDto, actor: AuthUser, scope: EventScope) {
     const event = await this.getOrFail(id);
     this.assertCanEdit(event, actor);
     // un evento suelto que recibe una regla se convierte en la primera reunión de una serie (scope no aplica)
@@ -331,7 +354,7 @@ export class EventsService {
   async move(id: string, dto: MoveEventDto, actor: AuthUser) {
     const event = await this.getOrFail(id);
     this.assertCanEdit(event, actor);
-    return this.apply(event, { startAt: dto.startAt, endAt: dto.endAt, allDay: dto.allDay }, actor, 'event.move');
+    return this.forActor(await this.apply(event, { startAt: dto.startAt, endAt: dto.endAt, allDay: dto.allDay }, actor, 'event.move'), actor);
   }
 
   private async isFirstOccurrence(event: CalendarEvent): Promise<boolean> {
@@ -773,7 +796,7 @@ export class EventsService {
   }
 
   /** Eventos que se solapan con el horario dado, por usuario (participante). */
-  async conflicts(q: ConflictQueryDto) {
+  async conflicts(q: ConflictQueryDto, actor: AuthUser) {
     const { start, end } = parseRange(q.startAt, q.endAt);
     const userIds = parseIds(q.userIds, 'usuarios');
     const result: Record<string, { id: string; title: string; startAt: string; endAt: string }[]> = {};
@@ -786,11 +809,13 @@ export class EventsService {
     if (q.excludeId) qb.andWhere('e.id <> :ex', { ex: q.excludeId });
     for (const e of await qb.getMany()) {
       if (!rangeOverlaps(new Date(e.startAt), new Date(e.endAt), start, end)) continue;
+      // Marketing no debe leer los títulos de eventos en los que no participa
+      const hide = this.isMarketing(actor) && !this.involves(e, actor.id);
       for (const p of e.participants) {
         if (!userIds.includes(p.id)) continue;
         (result[p.id] ??= []).push({
           id: e.id,
-          title: e.title,
+          title: hide ? 'Ocupado' : e.title,
           startAt: new Date(e.startAt).toISOString(),
           endAt: new Date(e.endAt).toISOString(),
         });

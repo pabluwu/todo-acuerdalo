@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { icon } from '@/lib/icons';
+import { withoutMarketing } from '@/lib/roles';
 import { useToast } from '@/lib/toast';
 import type { Note, NotePermission, UserLite } from '@/lib/types';
 import { Avatar } from '../Avatar';
@@ -34,10 +35,10 @@ export function ShareDialog({
 
   const candidates = useMemo(() => {
     const term = filter.trim().toLowerCase();
-    return users
+    return withoutMarketing(users, note.shares.map((s) => s.userId))
       .filter((u) => u.id !== note.owner?.id)
       .filter((u) => !term || u.name.toLowerCase().includes(term) || u.email.toLowerCase().includes(term));
-  }, [users, filter, note.owner?.id]);
+  }, [users, filter, note.owner?.id, note.shares]);
 
   async function save() {
     setBusy(true);

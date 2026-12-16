@@ -3,6 +3,7 @@
 import { AlarmClock, ArrowUpDown, CircleDot, Flag, Kanban, List, Plus, Tag, User, UserCheck, X, TriangleAlert } from 'lucide-react';
 import { icon } from '@/lib/icons';
 import { PRIORITIES, STATUSES, type TaskType, type UserLite } from '@/lib/types';
+import { withoutMarketing } from '@/lib/roles';
 import { Avatar } from './Avatar';
 import { DateRangePill, type DateField } from './DateRangePill';
 import { FilterPill } from './FilterPill';
@@ -119,7 +120,7 @@ export function BoardToolbar({
           value={mine ? '' : filters.assigneeId}
           // al quitar la persona se vuelve a «Mis tareas»
           onChange={(v) => onChange('assigneeId', v || meId || '')}
-          options={users.map((u) => ({ id: u.id, label: u.id === meId ? `${u.name} (tú)` : u.name, lead: <Avatar name={u.name} decorative /> }))}
+          options={withoutMarketing(users, filters.assigneeId ? [filters.assigneeId] : []).map((u) => ({ id: u.id, label: u.id === meId ? `${u.name} (tú)` : u.name, lead: <Avatar name={u.name} decorative /> }))}
         />
         <FilterPill
           icon={Flag}

@@ -18,7 +18,7 @@ export class UsersService {
 
   async listActive() {
     const users = await this.users.find({ where: { isActive: true }, order: { name: 'ASC' } });
-    return users.map((u) => ({ id: u.id, name: u.name, email: u.email }));
+    return users.map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role }));
   }
 
   async listAdmin(status?: string) {
@@ -32,7 +32,7 @@ export class UsersService {
   async update(id: string, dto: UpdateUserDto, actor: AuthUser) {
     const user = await this.users.findOne({ where: { id } });
     if (!user) throw new NotFoundException('Usuario no encontrado');
-    if (id === actor.id && (dto.isActive === false || dto.role === 'user')) {
+    if (id === actor.id && (dto.isActive === false || (dto.role !== undefined && dto.role !== 'admin'))) {
       throw new BadRequestException('No puedes desactivarte ni quitarte el rol de administrador a ti mismo');
     }
     const before = publicUser(user);

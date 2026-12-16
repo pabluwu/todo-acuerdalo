@@ -53,6 +53,8 @@ export function CalendarView() {
   const params = useSearchParams();
   const toast = useToast();
   const { user } = useAuth();
+  // Marketing solo ve su propio calendario: sin filtros, contactos ni tareas
+  const marketing = user?.role === 'marketing';
   const mobile = useMobile();
   const calRef = useRef<FullCalendar>(null);
   const reqId = useRef(0);
@@ -63,11 +65,11 @@ export function CalendarView() {
   const dateParam = params.get('date');
   const today = localDateStr(new Date());
   const dateStr = parseLocalDate(dateParam) ? dateParam! : today;
-  const userIds = useMemo(() => csv(params.get('users')), [params]);
-  const contactIds = useMemo(() => csv(params.get('contacts')), [params]);
-  const showTasks = params.get('tasks') === '1';
+  const userIds = useMemo(() => (marketing ? [] : csv(params.get('users'))), [params, marketing]);
+  const contactIds = useMemo(() => (marketing ? [] : csv(params.get('contacts'))), [params, marketing]);
+  const showTasks = !marketing && params.get('tasks') === '1';
   const eventId = params.get('event');
-  const taskId = params.get('task');
+  const taskId = marketing ? null : params.get('task');
   const userKey = userIds.join(',');
   const contactKey = contactIds.join(',');
 
@@ -105,8 +107,8 @@ export function CalendarView() {
 
   useEffect(() => {
     api<UserLite[]>('/users').then(setUsers).catch(() => undefined);
-    api<ExternalContact[]>('/contacts').then(setContacts).catch(() => undefined);
-  }, [tick]);
+    if (!marketing) api<ExternalContact[]>('/contacts').then(setContacts).catch(() => undefined);
+  }, [tick, marketing]);
   useEffect(() => {
     if (taskId && types.length === 0) api<TaskType[]>('/task-types').then(setTypes).catch(() => undefined);
   }, [taskId, types.length]);
@@ -344,7 +346,7 @@ export function CalendarView() {
 
   if (mobile === null || !user) return mobile ? <AgendaSkeleton /> : <CalendarSkeleton />;
 
-  const filterButton = (
+  const filterButton = !marketing && (
     <button type="button" className={`btn md:hidden ${filterCount ? '' : 'btn-icon'}`} onClick={() => setFiltersOpen(true)} aria-label={filterCount ? `Filtros, ${filterCount} activos` : 'Filtros'}>
       <SlidersHorizontal {...icon} />
       {filterCount > 0 && <span className="pill-count">{filterCount}</span>}
@@ -352,9 +354,9 @@ export function CalendarView() {
   );
 
   return (
-    <div className="grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)] md:items-start">
+    <div className={marketing ? 'grid gap-6' : 'grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)] md:items-start'}>
       <h1 className="sr-only">Calendario</h1>
-      <aside aria-label="Filtros del calendario" className="hidden md:block">{filters}</aside>
+      {!marketing && <aside aria-label="Filtros del calendario" className="hidden md:block">{filters}</aside>}
 
       {mobile ? (
         <div className="min-w-0">
@@ -471,7 +473,7 @@ export function CalendarView() {
         </div>
       )}
 
-      {filtersOpen && (
+      {filtersOpen && !marketing && (
         <Dialog variant="bottom" labelledBy="filters-title" onClose={() => setFiltersOpen(false)}>
           <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-100 bg-white px-5 py-3">
             <h2 id="filters-title" className="text-base font-semibold tracking-tight">Filtros</h2>

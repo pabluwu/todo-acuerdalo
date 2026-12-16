@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { AuthUser, CurrentUser, Public } from '../common/decorators';
+import { AllowMarketing, AuthUser, CurrentUser, Public } from '../common/decorators';
 import { SubscribeDto, UnsubscribeDto } from './push.dto';
 import { PushService } from './push.service';
 
@@ -15,12 +15,14 @@ export class PushController {
     return { key: this.push.publicKey };
   }
 
+  @AllowMarketing()
   @Post('subscriptions')
   @HttpCode(204)
   async subscribe(@Body() dto: SubscribeDto, @CurrentUser() user: AuthUser, @Req() req: Request) {
     await this.push.subscribe(user.id, dto.endpoint, dto.keys, req.headers['user-agent']);
   }
 
+  @AllowMarketing()
   @Delete('subscriptions')
   @HttpCode(204)
   async unsubscribe(@Body() dto: UnsubscribeDto, @CurrentUser() user: AuthUser) {

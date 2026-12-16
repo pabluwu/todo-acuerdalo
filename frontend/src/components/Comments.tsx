@@ -9,6 +9,7 @@ import type { Attachment, Comment, UserLite } from '@/lib/types';
 import { Avatar } from './Avatar';
 import { FilePreview } from './FilePreview';
 import { previewKind } from '@/lib/files';
+import { withoutMarketing } from '@/lib/roles';
 
 function TypeIcon({ mime }: { mime: string }) {
   if (mime.startsWith('image/')) return <ImageIcon {...icon} className="shrink-0 text-zinc-400" />;
@@ -98,7 +99,7 @@ export function Comments({ taskId, users }: { taskId: string; users: UserLite[] 
   const [active, setActive] = useState(0);
 
   const options = menu
-    ? users.filter((u) => { const q = norm(menu.query); return norm(u.name).includes(q) || norm(u.email).includes(q); }).slice(0, 6)
+    ? withoutMarketing(users).filter((u) => { const q = norm(menu.query); return norm(u.name).includes(q) || norm(u.email).includes(q); }).slice(0, 6)
     : [];
   const open = menu !== null && options.length > 0;
 

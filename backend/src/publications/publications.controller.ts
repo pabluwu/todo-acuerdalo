@@ -3,7 +3,7 @@ import {
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
-import { AuthUser, CurrentUser } from '../common/decorators';
+import { AllowMarketing, AuthUser, CurrentUser } from '../common/decorators';
 import { parseRange } from '../common/range';
 import { sendFile, sendRangeNotSatisfiable } from '../common/send-file';
 import {
@@ -12,6 +12,7 @@ import {
 } from './publications.dto';
 import { PublicationsService } from './publications.service';
 
+@AllowMarketing()
 @Controller('publications')
 export class PublicationsController {
   constructor(private publications: PublicationsService) {}

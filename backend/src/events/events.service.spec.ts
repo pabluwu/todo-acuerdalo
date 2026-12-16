@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CalendarEvent } from '../entities/event.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SchedulerService } from '../scheduler/scheduler.service';
@@ -113,6 +113,67 @@ describe('EventsService.list', () => {
   it('rechaza identificadores que no son UUID', async () => {
     const { svc } = setup();
     await expect(svc.list({ from: '2026-10-12T00:00:00Z', to: '2026-10-19T00:00:00Z', userIds: "x') OR 1=1 --" }, creator)).rejects.toThrow();
+  });
+});
+
+describe('EventsService con rol marketing', () => {
+  const mk: any = { id: 'm', email: 'm@t.com', name: 'Marketing', role: 'marketing' };
+  const range = { from: '2026-10-12T00:00:00Z', to: '2026-10-19T00:00:00Z' };
+  const id = '11111111-1111-4111-8111-111111111111';
+  const listQb = () => {
+    const qb: any = {};
+    for (const m of ['leftJoinAndSelect', 'where', 'andWhere', 'orderBy', 'addOrderBy']) qb[m] = jest.fn(() => qb);
+    qb.getMany = jest.fn(async () => [makeEvent({ participants: [u('m')] })]);
+    return qb;
+  };
+
+  it('list fuerza su propio id, ignora userIds, mine y contactIds, y no devuelve contactos externos', async () => {
+    const qb = listQb();
+    const { svc, events } = setup();
+    events.createQueryBuilder.mockReturnValue(qb);
+    const res = await svc.list({ ...range, userIds: id, contactIds: id }, mk);
+    expect(qb.andWhere).toHaveBeenCalledTimes(1);
+    expect(qb.andWhere.mock.calls[0][1]).toEqual({ uids: ['m'] });
+    expect(res[0].externalContacts).toEqual([]);
+  });
+
+  it('get: 404 con el mismo mensaje en eventos ajenos; propios o invitados sí, sin contactos externos', async () => {
+    const own = setup(makeEvent({ createdById: 'm', participants: [] }));
+    await expect(own.svc.get('e1', mk)).resolves.toMatchObject({ id: 'e1', externalContacts: [] });
+    const invited = setup(makeEvent({ participants: [u('m')] }));
+    await expect(invited.svc.get('e1', mk)).resolves.toMatchObject({ externalContacts: [] });
+    const foreign = setup();
+    await expect(foreign.svc.get('e1', mk)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(foreign.svc.get('e1', mk)).rejects.toThrow('Evento no encontrado');
+    await expect(foreign.svc.get('e1', creator)).resolves.toMatchObject({ externalContacts: [expect.objectContaining({ id: 'x1' })] });
+  });
+
+  it('conflicts: los eventos en los que no participa salen como «Ocupado»', async () => {
+    const mine = makeEvent({ id: 'e-mine', title: 'Mío', createdById: 'm', participants: [u(id)] });
+    const foreign = makeEvent({ id: 'e-foreign', title: 'Secreto', createdById: 'c', participants: [u(id)] });
+    const qb: any = {};
+    for (const m of ['leftJoinAndSelect', 'where', 'andWhere']) qb[m] = jest.fn(() => qb);
+    qb.getMany = jest.fn(async () => [mine, foreign]);
+    const { svc, events } = setup();
+    events.createQueryBuilder.mockReturnValue(qb);
+    const q = { startAt: '2026-10-15T13:00:00Z', endAt: '2026-10-15T14:00:00Z', userIds: 'a' } as any;
+    const forMk = await svc.conflicts({ ...q, userIds: id }, mk);
+    expect(Object.values(forMk).flat().map((c) => c.title)).toEqual(['Mío', 'Ocupado']);
+    const forUser = await svc.conflicts({ ...q, userIds: id }, creator);
+    expect(Object.values(forUser).flat().map((c) => c.title)).toEqual(['Mío', 'Secreto']);
+  });
+
+  it('crear ignora externalContacts y editar conserva los existentes', async () => {
+    const created = setup(makeEvent({ createdById: 'm', participants: [] }));
+    const res = await created.svc.create({ title: 'Mi evento', startAt: '2026-10-15T13:00:00Z', endAt: '2026-10-15T14:00:00Z', externalContacts: [{ name: 'Intruso' }] } as any, mk);
+    expect(created.contacts.resolve).toHaveBeenCalledWith([], mk);
+    expect(res.externalContacts).toEqual([]);
+
+    const edit = setup(makeEvent({ createdById: 'm' }));
+    const upd = await edit.svc.update('e1', { title: 'Nuevo', externalContacts: [] } as any, mk);
+    expect(edit.contacts.resolve).not.toHaveBeenCalled();
+    expect(edit.event.externalContacts).toEqual([EXTERNAL]);
+    expect(upd.externalContacts).toEqual([]);
   });
 });
 

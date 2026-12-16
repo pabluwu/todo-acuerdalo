@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { Not } from 'typeorm';
 import { AppointmentsService } from './appointments.service';
 
 const NOW = new Date('2026-10-12T11:00:00Z'); // lunes 08:00 en Santiago: el bloque de prueba queda a 25 h
@@ -48,7 +49,7 @@ function setup(opts: { appointment?: any; events?: any[]; taken?: any[]; saveErr
   const emitter: any = { emit: jest.fn() };
   const config: any = { get: jest.fn(() => undefined) };
   const svc = new AppointmentsService(appointments, events, users, dataSource, eventsService, contacts, audit, emitter, config);
-  return { svc, appointments, appointment, eventsService, audit, emitter, manager, contacts, dataSource };
+  return { svc, users, appointments, appointment, eventsService, audit, emitter, manager, contacts, dataSource };
 }
 
 const dto = (startAt = SLOT) => ({ name: 'Ana', email: 'ana@x.com', phone: '+56 9 1111 2222', description: 'Divorcio', startAt });
@@ -69,6 +70,12 @@ describe('AppointmentsService.createPublic', () => {
     expect(apData).toMatchObject({ origin: 'external', status: 'solicitada', eventId: 'e-new' });
     expect(audit.log).toHaveBeenCalledWith(null, 'appointment.create', 'appointment', 'ap-new', null, expect.anything());
     expect(emitted(emitter.emit)).toEqual(['event.invited', 'appointment.requested']);
+  });
+
+  it('excluye a Marketing de los participantes y de la disponibilidad', async () => {
+    const { svc, users } = setup();
+    await svc.createPublic(dto(), NOW);
+    expect(users.find).toHaveBeenCalledWith({ where: { isActive: true, role: Not('marketing') } });
   });
 
   it('409 si el bloque ya lo ocupa otra cita activa', async () => {

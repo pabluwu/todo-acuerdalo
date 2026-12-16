@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { promises as fs } from 'fs';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
 import { normalizeMentionIds } from '../comments/mentions';
 import { decodeName } from '../comments/comments.service';
@@ -21,7 +21,7 @@ import {
   CreatePublicationCommentDto, CreatePublicationDto, PublicationQueryDto, UpdatePublicationDto,
 } from './publications.dto';
 import {
-  approvalCounts, canDecide, canUploadVersion, Decision, normalizePlatforms, PubFormat, PubStatus, reconcileStatus, reorderIds,
+  approvalCounts, canDecide, canUploadVersion, changesRequestedBy, Decision, normalizePlatforms, PubFormat, PubStatus, reconcileStatus, reorderIds,
   StatusAction, statusAfterUpload, transition, validateVersionFiles,
 } from './publication-status';
 import { sweepStaleUploads } from './upload-tmp';
@@ -75,8 +75,8 @@ export class PublicationsService {
     return this.versions.findOne({ where: { publicationId }, order: { number: 'DESC' } });
   }
 
-  private async reviewerStates(publicationId: string): Promise<{ userId: string; isActive: boolean }[]> {
-    const rows: { user_id: string; is_active: boolean }[] = await this.dataSource.query(
+  private async reviewerStates(publicationId: string, m: EntityManager = this.dataSource.manager): Promise<{ userId: string; isActive: boolean }[]> {
+    const rows: { user_id: string; is_active: boolean }[] = await m.query(
       `SELECT r.user_id, u.is_active FROM publication_reviewers r JOIN users u ON u.id = r.user_id WHERE r.publication_id = $1`,
       [publicationId],
     );
@@ -390,29 +390,40 @@ export class PublicationsService {
   }
 
   async changeStatus(id: string, action: StatusAction, actor: Actor) {
-    const pub = await this.load(id);
-    const t = transition(pub.status, action, pub.cancelledFrom);
-    if (!t.ok) throw new ConflictException(t.message);
-    await this.dataSource.transaction(async (m) => {
-      if (t.clearApprovals) {
-        const latest = await this.latestVersion(id);
-        // sin esto la pieza volvería a "por publicar" al instante
-        if (latest) await m.getRepository(PublicationApproval).delete({ versionId: latest.id });
+    const { pub, t, detail } = await this.dataSource.transaction(async (m) => {
+      // con bloqueo y datos frescos: una subida concurrente no puede dejar publicar una versión que nadie vio
+      const pub = await m.getRepository(Publication).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!pub) throw new NotFoundException('Publicación no encontrada');
+      const latest = await m.getRepository(PublicationVersion).findOne({ where: { publicationId: id }, order: { number: 'DESC' } });
+      let ctx: { hasVersion: boolean; changesRequested: string[] } | undefined;
+      let detail: string | null = null;
+      if (action === 'publish') {
+        const decisions = latest ? await m.getRepository(PublicationApproval).find({ where: { versionId: latest.id } }) : [];
+        const reviewers = await this.reviewerStates(id, m);
+        const latestDecisions = decisions.map((d) => ({ userId: d.userId, decision: d.decision }));
+        ctx = { hasVersion: !!latest, changesRequested: changesRequestedBy(reviewers, latestDecisions) };
+        const { approved, total } = approvalCounts(reviewers, latestDecisions);
+        if (total > 0 && approved < total) detail = `Publicada con ${approved} de ${total} aprobaciones`;
       }
+      const t = transition(pub.status, action, pub.cancelledFrom, ctx);
+      if (!t.ok) throw new ConflictException(t.message);
+      // sin esto la pieza volvería a "por publicar" al instante
+      if (t.clearApprovals && latest) await m.getRepository(PublicationApproval).delete({ versionId: latest.id });
       await m.getRepository(Publication).update(id, {
         status: t.status,
         cancelledFrom: t.cancelledFrom,
         ...(t.setPublishedAt ? { publishedAt: new Date() } : {}),
       });
+      return { pub, t, detail: detail ?? STATUS_LABEL[t.status] };
     });
     await this.audit.log(actor, 'publication.status', 'publication', id, { status: pub.status }, {
-      status: t.status, action, title: pub.title, detail: STATUS_LABEL[t.status],
+      status: t.status, action, title: pub.title, detail,
     });
     this.events.emit('publication.status_changed', {
       publication: { id, title: pub.title },
       actor: { id: actor.id, name: actor.name },
       recipientIds: await this.audience(pub, actor.id),
-      detail: STATUS_LABEL[t.status],
+      detail,
     });
     // reactivar a edición puede dejar la pieza ya aprobada
     if (t.status === 'edicion') await this.reconcile(id, actor);

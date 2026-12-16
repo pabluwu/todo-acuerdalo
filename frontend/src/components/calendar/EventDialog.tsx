@@ -73,6 +73,7 @@ export function EventDialog({
   onSaved: (e: CalendarEvent) => void;
 }) {
   const { user } = useAuth();
+  const marketing = user?.role === 'marketing'; // no ve contactos externos
   const headingId = useId();
   const editing = !!event;
   const init = useMemo(() => draft ?? defaultDraft(), [draft]);
@@ -205,7 +206,7 @@ export function EventDialog({
       startAt: allDay ? `${start}T00:00:00.000Z` : fromLocalInput(start),
       endAt: allDay ? `${addDaysStr(end, 1)}T00:00:00.000Z` : fromLocalInput(end),
       participantIds: participants,
-      externalContacts: externals.map((c) => (c.id ? { id: c.id } : { name: c.name, email: c.email ?? '' })),
+      ...(marketing ? {} : { externalContacts: externals.map((c) => (c.id ? { id: c.id } : { name: c.name, email: c.email ?? '' })) }),
       ...(event?.seriesId ? (scope && scope !== 'this' ? { recurrence: rule } : {}) : rule ? { recurrence: rule } : {}),
     };
     try {
@@ -322,9 +323,11 @@ export function EventDialog({
               </div>
             )}
 
-            <Field label="Personas externas" hint="Solo para seguimiento; no recibe correos.">
-              {(p) => <ContactPicker id={p.id} value={externals} onChange={setExternals} />}
-            </Field>
+            {!marketing && (
+              <Field label="Personas externas" hint="Solo para seguimiento; no recibe correos.">
+                {(p) => <ContactPicker id={p.id} value={externals} onChange={setExternals} />}
+              </Field>
+            )}
 
             <Field label="Lugar">
               {(p) => <input {...p} maxLength={300} className="w-full" placeholder="Sala, enlace o dirección" value={location} onChange={(e) => setLocation(e.target.value)} />}

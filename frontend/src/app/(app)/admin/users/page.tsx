@@ -11,7 +11,9 @@ import { api, formatDate } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { icon } from '@/lib/icons';
 import { useToast } from '@/lib/toast';
-import type { User } from '@/lib/types';
+import type { Role, User } from '@/lib/types';
+
+const ROLE_LABEL: Record<Role, string> = { admin: 'Administrador', user: 'Usuario', marketing: 'Marketing' };
 
 function CopiesDialog({ user, onClose, onSave }: { user: User; onClose: () => void; onSave: (emails: string[]) => Promise<boolean> }) {
   const headingId = useId();
@@ -75,7 +77,18 @@ function UsersTable() {
     <tr key={u.id}>
       <td data-label="Nombre" className="font-medium">{u.name}</td>
       <td data-label="Correo" className="min-w-0 break-all text-zinc-600">{u.email}</td>
-      <td data-label="Rol" className="text-zinc-600">{u.role === 'admin' ? 'Administrador' : 'Usuario'}</td>
+      <td data-label="Rol" className="text-zinc-600">
+        {/* controlado: si el PATCH falla, vuelve a mostrar el rol real */}
+        <select
+          aria-label={`Rol de ${u.name}`}
+          className="h-8 py-0 text-sm"
+          value={u.role}
+          disabled={u.id === me?.id}
+          onChange={(e) => patch(u.id, { role: e.target.value as Role }, `${u.name} ahora es ${ROLE_LABEL[e.target.value as Role]}`)}
+        >
+          {(Object.keys(ROLE_LABEL) as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+        </select>
+      </td>
       <td data-label="Copias" className="min-w-0 break-all text-zinc-600">{u.copyEmails?.length ? u.copyEmails.join(', ') : <span className="text-zinc-400">Ninguna</span>}</td>
       <td data-label="Registro" className="whitespace-nowrap tabular-nums text-zinc-500">{formatDate(u.createdAt)}</td>
       <td className="md:text-right max-md:!justify-start max-md:pt-2">
@@ -83,8 +96,6 @@ function UsersTable() {
           <button className="btn btn-sm" onClick={() => setCopiesFor(u)}>Copias</button>
           {!u.isActive && <button className="btn-accent btn-sm" onClick={() => patch(u.id, { isActive: true }, `${u.name} ya puede acceder`)}>Aprobar</button>}
           {u.isActive && u.id !== me?.id && <button className="btn btn-sm" onClick={() => patch(u.id, { isActive: false })}>Desactivar</button>}
-          {u.isActive && u.role === 'user' && <button className="btn btn-sm" onClick={() => patch(u.id, { role: 'admin' })}>Hacer admin</button>}
-          {u.isActive && u.role === 'admin' && u.id !== me?.id && <button className="btn btn-sm" onClick={() => patch(u.id, { role: 'user' })}>Quitar admin</button>}
         </div>
       </td>
     </tr>

@@ -44,6 +44,15 @@ export function allApproved(
   return total > 0 && approved === total;
 }
 
+/** Revisores activos con una petición de cambios vigente sobre la última versión. */
+export function changesRequestedBy(
+  reviewers: ReviewerState[],
+  latestDecisions: { userId: string; decision: Decision }[],
+): string[] {
+  const active = new Set(activeReviewerIds(reviewers));
+  return [...new Set(latestDecisions.filter((d) => d.decision === 'cambios' && active.has(d.userId)).map((d) => d.userId))];
+}
+
 /** Estado tras subir una versión: la primera saca la pieza de "idea". */
 export function statusAfterUpload(status: PubStatus): PubStatus {
   return status === 'idea' ? 'edicion' : status;
@@ -75,8 +84,22 @@ export type TransitionResult =
   | { ok: true; status: PubStatus; cancelledFrom: PubStatus | null; setPublishedAt: boolean; clearApprovals: boolean }
   | { ok: false; message: string };
 
-/** Acciones manuales de estado: publicar, cancelar, reactivar y reabrir edición. */
-export function transition(status: PubStatus, action: StatusAction, cancelledFrom: string | null): TransitionResult {
+export interface TransitionContext {
+  hasVersion: boolean;
+  /** Ids de revisores activos con cambios pedidos sobre la última versión. */
+  changesRequested: string[];
+}
+
+/**
+ * Acciones manuales de estado: publicar, cancelar, reactivar y reabrir edición.
+ * Publicar desde edición no exige todas las aprobaciones (el silencio otorga), pero sí una versión y ningún cambio pedido.
+ */
+export function transition(
+  status: PubStatus,
+  action: StatusAction,
+  cancelledFrom: string | null,
+  ctx: TransitionContext = { hasVersion: false, changesRequested: [] },
+): TransitionResult {
   const done = (
     next: PubStatus,
     extra: Partial<{ cancelledFrom: PubStatus | null; setPublishedAt: boolean; clearApprovals: boolean }> = {},
@@ -84,7 +107,10 @@ export function transition(status: PubStatus, action: StatusAction, cancelledFro
 
   switch (action) {
     case 'publish':
-      return status === 'por_publicar' ? done('publicada', { setPublishedAt: true }) : { ok: false, message: 'Solo se puede publicar una pieza en estado «Por publicar»' };
+      if (status !== 'por_publicar' && status !== 'edicion') return { ok: false, message: 'Solo se puede publicar una pieza en edición o en estado «Por publicar»' };
+      if (!ctx.hasVersion) return { ok: false, message: 'Sube una versión antes de publicar' };
+      if (ctx.changesRequested.length > 0) return { ok: false, message: 'Hay cambios pedidos sobre la última versión; sube otra versión o espera a que se retiren' };
+      return done('publicada', { setPublishedAt: true });
     case 'cancel':
       return status === 'cancelada' ? { ok: false, message: 'La publicación ya está cancelada' } : done('cancelada', { cancelledFrom: status });
     case 'restore': {

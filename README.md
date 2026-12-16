@@ -31,6 +31,15 @@ Las migraciones de TypeORM se ejecutan automáticamente al arrancar el backend (
    El script ejecuta JavaScript compilado (`node dist/scripts/make-admin.js`), por lo que funciona dentro del contenedor de producción y deja constancia en la tabla `logs`.
 3. Inicia sesión. Desde *Usuarios* puedes aprobar o desactivar cuentas y hacer administradores a otros usuarios; *Tipos* gestiona los tipos de tarea y *Logs* muestra la auditoría. Estas secciones solo aparecen para administradores.
 
+## Roles
+
+- **Administrador** y **Usuario**: acceso completo a la app (el administrador además gestiona usuarios, tipos, contactos y logs).
+- **Marketing**: solo usa *Publicaciones* y su calendario personal. Lo asigna un administrador en *Usuarios* (también en cuentas pendientes, antes de aprobarlas). Ve únicamente los eventos que creó o a los que lo invitaron, puede crear eventos e invitar al equipo, y no ve contactos externos, clientes, tareas, notas ni citas. En el backend el acceso es cerrado por defecto: `RolesGuard` responde 403 a Marketing en toda ruta que no lleve `@AllowMarketing()`. No participa en las citas ni bloquea su disponibilidad.
+
+## Publicaciones: cuándo se puede publicar
+
+Una pieza llega a *Por publicar* cuando todos los revisores activos aprueban la última versión. Pero **el silencio otorga**: cualquiera del equipo puede marcarla como publicada desde *En edición* sin esperar a quien no ha respondido (se pide confirmación y queda registrado «Publicada con X de Y aprobaciones»). Se necesita al menos una versión, y una petición de cambios vigente de un revisor activo sobre la última versión bloquea la publicación hasta que se suba otra versión o se retire.
+
 ## Funcionamiento
 
 - **Autenticación:** JWT en una cookie `httpOnly` (`access_token`) que pone el backend. Next.js hace proxy de `/api/*` al backend (`BACKEND_URL`), así que todo vive en el mismo origen. `middleware.ts` redirige a `/login` si no hay cookie.

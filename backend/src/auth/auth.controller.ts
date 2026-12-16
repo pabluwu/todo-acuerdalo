@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
-import { AuthUser, CurrentUser, Public } from '../common/decorators';
+import { AllowMarketing, AuthUser, CurrentUser, Public } from '../common/decorators';
 import { AUTH_COOKIE } from '../common/guards';
 import { AuditService } from '../audit/audit.service';
 import { ForgotPasswordDto, LoginDto, RegisterDto, ResetPasswordDto } from './auth.dto';
@@ -50,6 +50,7 @@ export class AuthController {
     return { ok: true };
   }
 
+  @AllowMarketing()
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
     return this.auth.me(user.id);
