@@ -1,6 +1,6 @@
 import { ChevronsDown, ChevronsUp, Circle, CircleCheck, CircleDashed, Equal, type LucideIcon } from 'lucide-react';
 
-export type Role = 'admin' | 'user';
+export type Role = 'admin' | 'user' | 'marketing';
 export type TaskStatus = 'not_started' | 'in_progress' | 'completed';
 export type TaskPriority = 'high' | 'medium' | 'low';
 
@@ -18,6 +18,8 @@ export interface UserLite {
   id: string;
   name: string;
   email: string;
+  /** Solo viene de GET /users; las asignaciones y participantes no lo traen. */
+  role?: Role;
 }
 
 export interface TaskType {

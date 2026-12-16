@@ -7,6 +7,10 @@ export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
 export const ROLES_KEY = 'roles';
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES_KEY, roles);
 
+/** Marketing solo accede a las rutas marcadas con esto; el resto de rutas queda cerrado por defecto. */
+export const ALLOW_MARKETING_KEY = 'allowMarketing';
+export const AllowMarketing = () => SetMetadata(ALLOW_MARKETING_KEY, true);
+
 export interface AuthUser {
   id: string;
   email: string;

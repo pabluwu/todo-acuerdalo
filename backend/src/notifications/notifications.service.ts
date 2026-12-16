@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Not, Repository } from 'typeorm';
 import type { AppointmentNotifyEvent } from '../appointments/appointments.service';
 import { User } from '../entities/user.entity';
 import { buildIcs, IcsMethod, parseAddress } from '../mail/ics';
@@ -356,7 +356,7 @@ export class NotificationsService {
       }
       // todo el equipo, incluido quien aceptó, se entera de que la cita quedó confirmada
       const actorName = e.actor?.name ?? 'Alguien del equipo';
-      const team = await this.users.find({ where: { isActive: true } });
+      const team = await this.users.find({ where: { isActive: true, role: Not('marketing') } });
       if (team.length === 0) return;
       const { subject, html } = appointmentAcceptedTeamEmail(this.appUrl, info, actorName);
       void this.push.sendToUsers(team.map((u) => u.id), {

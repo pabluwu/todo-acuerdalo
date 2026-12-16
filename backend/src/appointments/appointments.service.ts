@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, Not, Repository } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/decorators';
 import { ContactsService } from '../contacts/contacts.service';
@@ -108,7 +108,8 @@ export class AppointmentsService {
   private async computeFree(now: Date) {
     const { from, to } = windowBounds(now, this.cfg);
     const [activeUsers, events, taken] = await Promise.all([
-      this.users.find({ where: { isActive: true } }),
+      // Marketing no atiende citas: ni participa en ellas ni su agenda bloquea horarios
+      this.users.find({ where: { isActive: true, role: Not('marketing') } }),
       this.events
         .createQueryBuilder('e')
         .leftJoinAndSelect('e.participants', 'p')

@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, CircleCheck, Clock, MessageSquareWarning, Undo2 } from 'lucide-react';
+import { Check, CircleCheck, Clock, Megaphone, MessageSquareWarning, Undo2 } from 'lucide-react';
 import { useId } from 'react';
 import { icon } from '@/lib/icons';
 import type { PublicationDetail } from '@/lib/types';
@@ -14,6 +14,7 @@ export function PublicationApproval({
   busy,
   onDecide,
   onUndo,
+  onPublish,
 }: {
   pub: PublicationDetail;
   userId: string;
@@ -21,8 +22,11 @@ export function PublicationApproval({
   busy: boolean;
   onDecide: (decision: 'aprobada' | 'cambios') => void;
   onUndo: () => void;
+  /** Pide confirmación para publicar sin esperar a todos */
+  onPublish: () => void;
 }) {
   const headingId = useId();
+  const blockedId = useId();
   const latest = pub.versions[0];
   const reviewers = pub.reviewers.filter((r) => r.isActive);
   const decisionOf = (id: string) => latest?.approvals.find((a) => a.userId === id)?.decision;
@@ -31,6 +35,9 @@ export function PublicationApproval({
   const isReviewer = reviewers.some((r) => r.id === userId);
   const mine = decisionOf(userId);
   const canDecide = isReviewer && !!latest && viewingLatest && pub.status === 'edicion';
+  // el silencio otorga: se puede publicar sin todas las aprobaciones, salvo que alguien haya pedido cambios
+  const canPublish = !!latest && pub.status === 'edicion';
+  const blockers = reviewers.filter((r) => decisionOf(r.id) === 'cambios').map((r) => r.name);
 
   let helper = '';
   if (!latest) helper = 'Sube la primera versión para empezar la revisión.';
@@ -39,7 +46,7 @@ export function PublicationApproval({
   else if (pub.status === 'por_publicar') helper = 'Todos aprobaron. Reabre la edición si hay que cambiar algo.';
   else if (!isReviewer) helper = 'No eres revisor de esta publicación, pero puedes comentar.';
   else if (!viewingLatest) helper = 'Estás viendo una versión anterior. Solo se aprueba la última.';
-  else if (!mine) helper = 'Cuando todos los revisores aprueben, pasa a «Por publicar». Si pides cambios, sube una versión nueva.';
+  else if (!mine) helper = 'Cuando todos los revisores aprueben, pasa a «Por publicar». Si pides cambios, sube una versión nueva. Quien no responde no bloquea: puedes publicar sin esperarlo.';
 
   return (
     <section aria-labelledby={headingId} className="card-surface p-4 sm:p-5">
@@ -87,6 +94,12 @@ export function PublicationApproval({
       )}
       {canDecide && mine && (
         <button type="button" className="btn min-h-10 w-full" disabled={busy} onClick={onUndo}><Undo2 {...icon} /> Deshacer {mine === 'aprobada' ? 'mi aprobación' : 'mi petición de cambios'}</button>
+      )}
+      {canPublish && (
+        <button type="button" className="btn mt-2 min-h-10 w-full" disabled={busy || blockers.length > 0} aria-describedby={blockers.length > 0 ? blockedId : undefined} onClick={onPublish}><Megaphone {...icon} /> Marcar como publicada</button>
+      )}
+      {canPublish && blockers.length > 0 && (
+        <p id={blockedId} className="mt-2 text-xs text-rose-800">No se puede publicar: {blockers.join(', ')} {blockers.length > 1 ? 'pidieron' : 'pidió'} cambios en la v{latest.number}. Sube otra versión o espera a que se retire la petición.</p>
       )}
       {helper && <p className="mt-3 text-xs text-zinc-600">{helper}</p>}
     </section>

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { icon } from '@/lib/icons';
+import { MARKETING_HOME } from '@/lib/roles';
 import { useDismiss } from '@/lib/useDismiss';
 import { Avatar } from './Avatar';
 import { Logo } from './Logo';
@@ -23,6 +24,8 @@ const MAIN: NavItem[] = [
   { href: '/citas', label: 'Citas', icon: CalendarCheck },
   { href: '/publicaciones', label: 'Publicaciones', icon: Megaphone, shortLabel: 'Contenido' },
 ];
+// Marketing solo ve Publicaciones y Calendario
+const MARKETING: NavItem[] = [MAIN[5], MAIN[1]];
 const ADMIN: NavItem[] = [
   { href: '/admin/users', label: 'Usuarios', icon: Users },
   { href: '/admin/task-types', label: 'Tipos de tarea', icon: Tags },
@@ -140,11 +143,11 @@ function UserMenu({ path }: { path: string }) {
 }
 
 /** Enlaces principales de escritorio (≥ md), arriba junto al logo. */
-function DesktopNav({ path, pending }: { path: string; pending: number }) {
+function DesktopNav({ path, pending, items }: { path: string; pending: number; items: NavItem[] }) {
   const { user } = useAuth();
   return (
     <nav aria-label="Principal" className="hidden items-center gap-1 md:flex">
-      {MAIN.map((i) => {
+      {items.map((i) => {
         const active = isActive(path, i.href);
         return (
           <Link
@@ -169,11 +172,12 @@ function DesktopNav({ path, pending }: { path: string; pending: number }) {
 }
 
 /** Barra de pestañas fija abajo en móvil (< md): icono sobre etiqueta, cápsula en la activa. */
-function MobileTabBar({ path, pending }: { path: string; pending: number }) {
+function MobileTabBar({ path, pending, items }: { path: string; pending: number; items: NavItem[] }) {
   return (
     <nav aria-label="Principal" className="tabbar">
-      <div className="mx-auto grid max-w-md grid-cols-6">
-        {MAIN.map((i) => {
+      {/* clases completas: Tailwind no ve las que se arman dinámicamente */}
+      <div className={`mx-auto grid max-w-md ${items.length === MARKETING.length ? 'grid-cols-2' : 'grid-cols-6'}`}>
+        {items.map((i) => {
           const active = isActive(path, i.href);
           return (
             <Link key={i.href} href={i.href} aria-current={active ? 'page' : undefined} className="tabbar-item">
@@ -194,25 +198,29 @@ function MobileTabBar({ path, pending }: { path: string; pending: number }) {
 
 export function Nav() {
   const path = usePathname();
+  const { user } = useAuth();
+  const marketing = user?.role === 'marketing';
+  const items = marketing ? MARKETING : MAIN;
   // solicitudes de acceso a mis notas privadas, pendientes de resolver
   const [pending, setPending] = useState(0);
   useEffect(() => {
+    if (marketing) return; // no tiene acceso a notas
     api<{ count: number }>('/notes/access-requests/pending/count').then((r) => setPending(r.count)).catch(() => undefined);
-  }, [path]);
+  }, [path, marketing]);
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/80">
         <div className="mx-auto flex h-14 max-w-[1400px] items-center justify-between gap-3 px-4 md:px-6">
           <div className="flex min-w-0 items-center gap-2 sm:gap-6">
-            <Link href="/" className="shrink-0 rounded-md" aria-label="Acuérdalo, ir al tablero">
+            <Link href={marketing ? MARKETING_HOME : '/'} className="shrink-0 rounded-md" aria-label={marketing ? 'Acuérdalo, ir a publicaciones' : 'Acuérdalo, ir al tablero'}>
               <Logo />
             </Link>
-            <DesktopNav path={path} pending={pending} />
+            <DesktopNav path={path} pending={pending} items={items} />
           </div>
           <UserMenu path={path} />
         </div>
       </header>
-      <MobileTabBar path={path} pending={pending} />
+      <MobileTabBar path={path} pending={pending} items={items} />
     </>
   );
 }

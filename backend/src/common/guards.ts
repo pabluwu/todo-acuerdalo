@@ -5,7 +5,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Request } from 'express';
 import { Repository } from 'typeorm';
 import { User } from '../entities/user.entity';
-import { IS_PUBLIC_KEY, ROLES_KEY } from './decorators';
+import { ALLOW_MARKETING_KEY, IS_PUBLIC_KEY, ROLES_KEY } from './decorators';
 
 export const AUTH_COOKIE = 'access_token';
 
@@ -42,9 +42,14 @@ export class RolesGuard implements CanActivate {
   constructor(private reflector: Reflector) {}
 
   canActivate(ctx: ExecutionContext): boolean {
-    const roles = this.reflector.getAllAndOverride<string[]>(ROLES_KEY, [ctx.getHandler(), ctx.getClass()]);
-    if (!roles || roles.length === 0) return true;
+    const targets = [ctx.getHandler(), ctx.getClass()];
+    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, targets)) return true;
     const user = ctx.switchToHttp().getRequest().user;
+    if (user?.role === 'marketing' && !this.reflector.getAllAndOverride<boolean>(ALLOW_MARKETING_KEY, targets)) {
+      throw new ForbiddenException('Tu cuenta no tiene acceso a esta sección');
+    }
+    const roles = this.reflector.getAllAndOverride<string[]>(ROLES_KEY, targets);
+    if (!roles || roles.length === 0) return true;
     if (!user || !roles.includes(user.role)) throw new ForbiddenException('Se requiere rol de administrador');
     return true;
   }

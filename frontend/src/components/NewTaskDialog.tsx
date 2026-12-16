@@ -5,6 +5,7 @@ import { useId, useState } from 'react';
 import { api, fromLocalInput } from '@/lib/api';
 import { PRIORITIES, STATUSES, type Task, type TaskType, type UserLite } from '@/lib/types';
 import { icon } from '@/lib/icons';
+import { withoutMarketing } from '@/lib/roles';
 import { AssigneePicker } from './AssigneePicker';
 import { Dialog } from './Dialog';
 import { Field } from './Field';
@@ -92,7 +93,7 @@ export function NewTaskDialog({
           </Field>
         </div>
         <Field label="Asignados">
-          {(p) => <AssigneePicker id={p.id} users={users} value={assignees} onCommit={setAssignees} />}
+          {(p) => <AssigneePicker id={p.id} users={withoutMarketing(users, assignees)} value={assignees} onCommit={setAssignees} />}
         </Field>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         <div className="flex justify-end gap-2">

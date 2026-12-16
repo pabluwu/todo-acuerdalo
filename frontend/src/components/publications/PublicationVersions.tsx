@@ -12,12 +12,14 @@ const MAX_IMAGES = 20;
 
 function versionBadge(pub: PublicationDetail, v: PublicationVersion, isLatest: boolean): { label: string; icon: LucideIcon; cls: string } {
   if (!isLatest) return { label: 'Reemplazada', icon: History, cls: 'bg-zinc-100 text-zinc-600 ring-zinc-200' };
-  if (pub.status === 'por_publicar' || pub.status === 'publicada') return { label: 'Aprobada', icon: CircleCheck, cls: 'bg-emerald-50 text-emerald-800 ring-emerald-200' };
-  if (v.approvals.some((a) => a.decision === 'cambios')) return { label: 'Cambios pedidos', icon: MessageSquareWarning, cls: 'bg-rose-50 text-rose-800 ring-rose-200' };
+  const ok = 'bg-emerald-50 text-emerald-800 ring-emerald-200';
   const active = pub.reviewers.filter((r) => r.isActive);
-  if (active.length > 0 && active.every((r) => v.approvals.some((a) => a.userId === r.id && a.decision === 'aprobada'))) {
-    return { label: 'Aprobada', icon: CircleCheck, cls: 'bg-emerald-50 text-emerald-800 ring-emerald-200' };
-  }
+  const all = active.length > 0 && active.every((r) => v.approvals.some((a) => a.userId === r.id && a.decision === 'aprobada'));
+  // se puede publicar sin todas las aprobaciones: ahí no corresponde decir «Aprobada»
+  if (pub.status === 'publicada') return { label: all ? 'Aprobada' : 'Publicada', icon: CircleCheck, cls: ok };
+  if (pub.status === 'por_publicar') return { label: 'Aprobada', icon: CircleCheck, cls: ok };
+  if (v.approvals.some((a) => a.decision === 'cambios' && active.some((r) => r.id === a.userId))) return { label: 'Cambios pedidos', icon: MessageSquareWarning, cls: 'bg-rose-50 text-rose-800 ring-rose-200' };
+  if (all) return { label: 'Aprobada', icon: CircleCheck, cls: ok };
   return { label: 'En revisión', icon: Eye, cls: 'bg-indigo-50 text-indigo-800 ring-indigo-200' };
 }
 

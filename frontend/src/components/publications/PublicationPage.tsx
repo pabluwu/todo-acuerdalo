@@ -52,6 +52,8 @@ function Stepper({ status, cancelledFrom }: { status: PublicationStatus; cancell
   );
 }
 
+const listNames = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}` : names[0]);
+
 /** Espacio de revisión de una publicación: visor, versiones, aprobación y comentarios. */
 export function PublicationPage({ id }: { id: string }) {
   const router = useRouter();
@@ -67,7 +69,7 @@ export function PublicationPage({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [confirm, setConfirm] = useState<'cancel' | 'delete' | null>(null);
+  const [confirm, setConfirm] = useState<'cancel' | 'delete' | 'publish' | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const [captionDraft, setCaptionDraft] = useState('');
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -234,6 +236,9 @@ export function PublicationPage({ id }: { id: string }) {
   const sched = new Date(pub.scheduledAt);
   const editableStatus = pub.status === 'idea' || pub.status === 'edicion';
   const cancelled = pub.status === 'cancelada';
+  // revisores activos que no respondieron sobre la última versión: el silencio otorga
+  const silent = latest ? pub.reviewers.filter((r) => r.isActive && !latest.approvals.some((a) => a.userId === r.id)).map((r) => r.name) : [];
+  const partial = pub.reviewersCount > 0 && pub.approvals < pub.reviewersCount ? ` con ${pub.approvals} de ${pub.reviewersCount} aprobaciones` : '';
   const chip = 'inline-flex min-h-7 items-center gap-1.5 rounded-full bg-zinc-900/[0.06] px-2.5 py-0.5 text-xs text-zinc-700';
 
   return (
@@ -288,7 +293,7 @@ export function PublicationPage({ id }: { id: string }) {
       {pub.status === 'publicada' && (
         <div role="status" className="mb-5 flex items-center gap-3 rounded-xl border border-emerald-200 bg-white px-4 py-3 text-sm text-emerald-900">
           <CircleCheck {...icon} size={20} className="shrink-0 text-emerald-600" />
-          Publicada{pub.publishedAt ? ` el ${formatDate(pub.publishedAt)}` : ''}.
+          Publicada{pub.publishedAt ? ` el ${formatDate(pub.publishedAt)}` : ''}{partial}.
         </div>
       )}
 
@@ -367,7 +372,7 @@ export function PublicationPage({ id }: { id: string }) {
 
         <div className="contents lg:sticky lg:top-20 lg:flex lg:flex-col lg:gap-5">
           <div className="order-2 lg:order-none">
-            <PublicationApproval pub={pub} userId={user.id} viewingLatest={viewingLatest} busy={busy} onDecide={decide} onUndo={undo} />
+            <PublicationApproval pub={pub} userId={user.id} viewingLatest={viewingLatest} busy={busy} onDecide={decide} onUndo={undo} onPublish={() => setConfirm('publish')} />
           </div>
           <div id="pub-comments" className="order-5 lg:order-none">
             <PublicationComments
@@ -403,6 +408,20 @@ export function PublicationPage({ id }: { id: string }) {
           onConfirm={async () => { await act('cancel', 'Publicación cancelada'); setConfirm(null); }}
         >
           Dejará de contar en el flujo, pero conserva sus versiones y comentarios. Puedes reactivarla cuando quieras.
+        </ConfirmDialog>
+      )}
+      {confirm === 'publish' && latest && (
+        <ConfirmDialog
+          title={`¿Publicar la v${latest.number}?`}
+          confirmLabel="Publicar"
+          busy={busy}
+          onCancel={() => setConfirm(null)}
+          onConfirm={async () => { await act('publish', `Marcada como publicada${partial}`); setConfirm(null); }}
+        >
+          {!viewingLatest && viewed && <>Se publicará la última versión (v{latest.number}), no la v{viewed.number} que estás viendo. </>}
+          {silent.length > 0
+            ? <>{listNames(silent)} aún {silent.length > 1 ? 'no responden' : 'no responde'} sobre esta versión. Al publicar se entiende que no {silent.length > 1 ? 'tienen' : 'tiene'} objeciones.</>
+            : pub.reviewersCount === 0 ? 'Esta publicación no tiene revisores activos.' : 'Todos los revisores ya respondieron.'}
         </ConfirmDialog>
       )}
       {confirm === 'delete' && (
