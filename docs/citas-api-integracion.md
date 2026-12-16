@@ -27,8 +27,9 @@ Navegador ──► sitio externo /api/citas/* (servidor, agrega X-Api-Key) ─�
 
 ## Reglas de negocio
 
-- Bloques de **30 minutos**, de **lunes a viernes**, de **09:00 a 18:00** (hora de Santiago).
+- Bloques de **1 hora**, de **lunes a viernes**, de **09:00 a 18:00** (hora de Santiago).
 - Ventana: desde **mañana** hasta **hoy + 30 días**. El día en curso nunca se ofrece.
+- Anticipación mínima: solo se ofrecen (y se aceptan) bloques que empiecen **al menos 24 horas** después del momento de la consulta; un bloque que empieza exactamente 24 h después sí se ofrece. Es configurable con `APPOINTMENT_MIN_NOTICE_HOURS`.
 - Un bloque está disponible si al menos una persona del equipo está libre y no hay otra cita en ese horario. El backend ya resuelve esto: el sitio solo muestra lo que recibe.
 - Toda cita creada por esta API queda en estado **`solicitada`**. El equipo la pasa a **`aceptada`** (cuando se confirma el pago) o **`cancelada`** de forma manual.
 - El cliente recibe correos automáticos:
@@ -56,8 +57,8 @@ Respuesta `200`:
   {
     "date": "2026-12-01",
     "slots": [
-      { "start": "2026-12-01T12:00:00.000Z", "end": "2026-12-01T12:30:00.000Z" },
-      { "start": "2026-12-01T12:30:00.000Z", "end": "2026-12-01T13:00:00.000Z" }
+      { "start": "2026-12-01T12:00:00.000Z", "end": "2026-12-01T13:00:00.000Z" },
+      { "start": "2026-12-01T13:00:00.000Z", "end": "2026-12-01T14:00:00.000Z" }
     ]
   }
 ]
@@ -92,12 +93,12 @@ Content-Type: application/json
 | `description` | texto, máximo 2000 caracteres |
 | `startAt` | debe ser **exactamente** el `start` de un bloque recibido en `/availability` |
 
-La duración no se envía: siempre es un bloque de 30 min. El campo de origen tampoco se envía: el backend marca la cita como externa automáticamente.
+La duración no se envía: siempre es un bloque de 1 hora. El campo de origen tampoco se envía: el backend marca la cita como externa automáticamente.
 
 Respuesta `201`:
 
 ```json
-{ "id": "de03521e-…", "status": "solicitada", "startAt": "2026-12-01T12:00:00.000Z", "endAt": "2026-12-01T12:30:00.000Z" }
+{ "id": "de03521e-…", "status": "solicitada", "startAt": "2026-12-01T12:00:00.000Z", "endAt": "2026-12-01T13:00:00.000Z" }
 ```
 
 ### Errores
@@ -106,7 +107,7 @@ Respuesta `201`:
 |---|---|---|
 | `400` | Datos inválidos, o `startAt` que no es un bloque (desalineado, fin de semana, hoy, fuera de ventana) | Mostrar el `message` del error y revisar el formulario |
 | `401` | API key ausente o incorrecta | Error de configuración: revisar `PUBLIC_API_KEY` |
-| `409` | El bloque se ocupó entre la consulta y el envío | "Ese horario ya no está disponible", y volver a cargar `/availability` |
+| `409` | El bloque se ocupó entre la consulta y el envío, o empieza con menos de 24 horas de anticipación | Mostrar el `message` ("Ese horario ya no está disponible" o el aviso de anticipación) y volver a cargar `/availability` |
 | `429` | Límite superado (20 req/min por IP; 5 reservas/min) | "Demasiados intentos, espera un momento" |
 | `503` | API pública deshabilitada en el servidor | Error temporal |
 

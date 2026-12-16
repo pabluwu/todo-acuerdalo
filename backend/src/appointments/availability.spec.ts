@@ -1,9 +1,10 @@
 import { computeAvailability, DEFAULT_APPOINTMENT_CONFIG, generateSlots, readAppointmentConfig } from './availability';
 
 const cfg = DEFAULT_APPOINTMENT_CONFIG;
-// lunes 2026-10-12 15:00Z = 12:00 en Santiago (UTC-3)
-const NOW = new Date('2026-10-12T15:00:00Z');
+// lunes 2026-10-12 11:00Z = 08:00 en Santiago (UTC-3): el martes 09:00 queda a 25 h (más que las 24 h mínimas)
+const NOW = new Date('2026-10-12T11:00:00Z');
 
+const users = ['a', 'b'];
 const slotStarts = (days: { slots: { start: Date }[] }[]) => days.flatMap((d) => d.slots.map((s) => s.start.toISOString()));
 const ev = (startAt: string, endAt: string, participantIds: string[], allDay = false) => ({
   startAt: new Date(startAt), endAt: new Date(endAt), allDay, participantIds,
@@ -22,11 +23,17 @@ describe('generateSlots', () => {
     }
   });
 
-  it('18 bloques de 30 minutos por día, entre 09:00 y 18:00', () => {
+  it('9 bloques de 1 hora por día, entre 09:00 y 18:00', () => {
     const [day] = generateSlots(NOW, cfg);
-    expect(day.slots).toHaveLength(18);
+    expect(day.slots).toHaveLength(9);
     expect(day.slots[0].start.toISOString()).toBe('2026-10-13T12:00:00.000Z'); // 09:00 Santiago (UTC-3)
-    expect(day.slots[17].end.toISOString()).toBe('2026-10-13T21:00:00.000Z'); // 18:00
+    expect(day.slots[8].end.toISOString()).toBe('2026-10-13T21:00:00.000Z'); // 18:00
+  });
+
+  it('no filtra por anticipación mínima: el primer día conserva todos sus bloques aunque el primero quede a menos de 24 h', () => {
+    const days = generateSlots(new Date('2026-10-12T20:00:00Z'), cfg); // lunes 17:00 locales: el martes 09:00 queda a 16 h
+    expect(days[0].date).toBe('2026-10-13');
+    expect(days[0].slots).toHaveLength(9);
   });
 
   it('si hoy es sábado, el primer día es el lunes', () => {
@@ -57,28 +64,26 @@ describe('generateSlots', () => {
 });
 
 describe('computeAvailability', () => {
-  const users = ['a', 'b'];
   // martes 13, 10:00-11:00 Santiago = 13:00-14:00Z
   const blocked = (ids: string[]) => ev('2026-10-13T13:00:00Z', '2026-10-13T14:00:00Z', ids);
 
   it('un bloque ocupado por uno de dos usuarios sigue disponible', () => {
     const days = computeAvailability(NOW, cfg, users, [blocked(['a'])], []);
     expect(slotStarts(days)).toContain('2026-10-13T13:00:00.000Z');
-    expect(slotStarts(days)).toContain('2026-10-13T13:30:00.000Z');
   });
 
   it('un bloque ocupado por ambos usuarios no se ofrece', () => {
     const days = computeAvailability(NOW, cfg, users, [blocked(['a', 'b'])], []);
     expect(slotStarts(days)).not.toContain('2026-10-13T13:00:00.000Z');
-    expect(slotStarts(days)).not.toContain('2026-10-13T13:30:00.000Z');
-    expect(slotStarts(days)).toContain('2026-10-13T12:30:00.000Z'); // termina justo cuando empieza el evento
+    expect(slotStarts(days)).toContain('2026-10-13T12:00:00.000Z'); // termina justo cuando empieza el evento
     expect(slotStarts(days)).toContain('2026-10-13T14:00:00.000Z'); // empieza justo cuando termina
   });
 
   it('un evento solapado a medias bloquea el bloque', () => {
     const days = computeAvailability(NOW, cfg, ['a'], [ev('2026-10-13T13:15:00Z', '2026-10-13T13:45:00Z', ['a'])], []);
     expect(slotStarts(days)).not.toContain('2026-10-13T13:00:00.000Z');
-    expect(slotStarts(days)).not.toContain('2026-10-13T13:30:00.000Z');
+    expect(slotStarts(days)).toContain('2026-10-13T12:00:00.000Z');
+    expect(slotStarts(days)).toContain('2026-10-13T14:00:00.000Z');
   });
 
   it('un evento de todo el día bloquea el día completo de ese usuario', () => {
@@ -100,10 +105,17 @@ describe('computeAvailability', () => {
   });
 
   it('una cita activa ocupa el bloque', () => {
-    const appt = { startAt: new Date('2026-10-13T12:00:00Z'), endAt: new Date('2026-10-13T12:30:00Z') };
+    const appt = { startAt: new Date('2026-10-13T12:00:00Z'), endAt: new Date('2026-10-13T13:00:00Z') };
     const days = computeAvailability(NOW, cfg, users, [], [appt]);
     expect(slotStarts(days)).not.toContain('2026-10-13T12:00:00.000Z');
-    expect(slotStarts(days)).toContain('2026-10-13T12:30:00.000Z');
+    expect(slotStarts(days)).toContain('2026-10-13T13:00:00.000Z');
+  });
+
+  it('una cita antigua de 30 min (09:30-10:00) bloquea el bloque de 09:00-10:00 pero no el de 10:00', () => {
+    const legacy = { startAt: new Date('2026-10-13T12:30:00Z'), endAt: new Date('2026-10-13T13:00:00Z') };
+    const days = computeAvailability(NOW, cfg, users, [], [legacy]);
+    expect(slotStarts(days)).not.toContain('2026-10-13T12:00:00.000Z');
+    expect(slotStarts(days)).toContain('2026-10-13T13:00:00.000Z');
   });
 
   it('sin citas activas (la cancelada no se pasa) el bloque queda libre', () => {
@@ -118,17 +130,48 @@ describe('computeAvailability', () => {
   });
 });
 
+describe('anticipación mínima', () => {
+  // lunes 09:00 locales: el límite de 24 h cae exactamente en el martes 09:00 (12:00Z)
+  const BASE = new Date('2026-10-12T12:00:00Z');
+  const FIRST = '2026-10-13T12:00:00.000Z';
+
+  it('un bloque que empieza justo 24 h después sí se ofrece', () => {
+    expect(slotStarts(computeAvailability(BASE, cfg, users, [], []))[0]).toBe(FIRST);
+  });
+
+  it('un bloque que empieza 1 ms antes de las 24 h no se ofrece', () => {
+    const starts = slotStarts(computeAvailability(new Date(BASE.getTime() + 1), cfg, users, [], []));
+    expect(starts).not.toContain(FIRST);
+    expect(starts[0]).toBe('2026-10-13T13:00:00.000Z');
+  });
+
+  it('un bloque que empieza después de las 24 h se ofrece', () => {
+    const starts = slotStarts(computeAvailability(new Date(BASE.getTime() - 1), cfg, users, [], []));
+    expect(starts[0]).toBe(FIRST);
+  });
+
+  it('respeta minNoticeHours configurado', () => {
+    const starts = slotStarts(computeAvailability(BASE, { ...cfg, minNoticeHours: 48 }, users, [], []));
+    expect(starts[0]).toBe('2026-10-14T12:00:00.000Z');
+  });
+});
+
 describe('readAppointmentConfig', () => {
   it('usa los valores por defecto y acepta los de entorno', () => {
     expect(readAppointmentConfig(() => undefined)).toEqual(cfg);
     const env: Record<string, string> = {
-      APPOINTMENT_DAY_START: '10:00', APPOINTMENT_DAY_END: '14:30', APPOINTMENT_SLOT_MINUTES: '60', APPOINTMENT_WINDOW_DAYS: '14',
+      APPOINTMENT_DAY_START: '10:00', APPOINTMENT_DAY_END: '14:30', APPOINTMENT_SLOT_MINUTES: '30', APPOINTMENT_WINDOW_DAYS: '14',
+      APPOINTMENT_MIN_NOTICE_HOURS: '48',
     };
-    expect(readAppointmentConfig((k) => env[k])).toMatchObject({ dayStartMin: 600, dayEndMin: 870, slotMinutes: 60, windowDays: 14 });
+    expect(readAppointmentConfig((k) => env[k])).toMatchObject({ dayStartMin: 600, dayEndMin: 870, slotMinutes: 30, windowDays: 14, minNoticeHours: 48 });
+  });
+
+  it('por defecto: bloques de 60 min y 24 h de anticipación', () => {
+    expect(cfg).toMatchObject({ slotMinutes: 60, minNoticeHours: 24 });
   });
 
   it('ignora valores inválidos', () => {
-    const env: Record<string, string> = { APPOINTMENT_DAY_START: 'x', APPOINTMENT_SLOT_MINUTES: '-5', APPOINTMENT_WINDOW_DAYS: 'abc' };
+    const env: Record<string, string> = { APPOINTMENT_DAY_START: 'x', APPOINTMENT_SLOT_MINUTES: '-5', APPOINTMENT_WINDOW_DAYS: 'abc', APPOINTMENT_MIN_NOTICE_HOURS: '0' };
     expect(readAppointmentConfig((k) => env[k])).toEqual(cfg);
   });
 });
