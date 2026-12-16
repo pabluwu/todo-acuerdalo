@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { AuthUser, CurrentUser, Roles } from '../common/decorators';
+import { AllowMarketing, AuthUser, CurrentUser, Roles } from '../common/decorators';
 import { CreateTaskTypeDto, UpdateTaskTypeDto } from './task-types.dto';
 import { TaskTypesService } from './task-types.service';
 
@@ -7,6 +7,7 @@ import { TaskTypesService } from './task-types.service';
 export class TaskTypesController {
   constructor(private types: TaskTypesService) {}
 
+  @AllowMarketing()
   @Get()
   list(@Query('all') all: string | undefined, @CurrentUser() user: AuthUser) {
     return this.types.list(all === 'true' && user.role === 'admin');

@@ -3,7 +3,6 @@
 import { AlarmClock, ArrowUpDown, CircleDot, Flag, Kanban, List, Plus, Tag, User, UserCheck, X, TriangleAlert } from 'lucide-react';
 import { icon } from '@/lib/icons';
 import { PRIORITIES, STATUSES, type TaskType, type UserLite } from '@/lib/types';
-import { withoutMarketing } from '@/lib/roles';
 import { Avatar } from './Avatar';
 import { DateRangePill, type DateField } from './DateRangePill';
 import { FilterPill } from './FilterPill';
@@ -27,12 +26,19 @@ export type BoardView = 'board' | 'list';
 export const FILTER_KEYS = ['assigneeId', 'priority', 'typeId', 'due', 'status', 'from', 'to', 'dateField'] as const;
 
 /**
- * Hay filtros que acotan la vista. «Mis tareas» es el valor por defecto y no cuenta;
- * `assigneeId` vacío significa «todas» (tampoco acota).
+ * Persona por defecto del tablero: para la mayoría, uno mismo («Mis tareas»); para Marketing, ninguna,
+ * porque ya solo recibe las tareas que creó o donde está asignado (creadas + asignadas).
  */
-export function isFiltered(filters: Filters, view: BoardView, meId: string | undefined): boolean {
+export const defaultAssigneeFor = (user: { id: string; role: string } | null | undefined): string =>
+  !user || user.role === 'marketing' ? '' : user.id;
+
+/**
+ * Hay filtros que acotan la vista. La persona por defecto no cuenta, y `assigneeId` vacío significa «todas»
+ * (tampoco acota). Para Marketing el valor por defecto es vacío, así que «Asignadas a mí» sí cuenta.
+ */
+export function isFiltered(filters: Filters, view: BoardView, defaultAssignee: string): boolean {
   return FILTER_KEYS.some((k) => {
-    if (k === 'assigneeId') return !!filters.assigneeId && filters.assigneeId !== meId;
+    if (k === 'assigneeId') return !!filters.assigneeId && filters.assigneeId !== defaultAssignee;
     if (k === 'dateField') return false; // solo cuenta con fechas elegidas
     return !!filters[k] && (k !== 'status' || view === 'list');
   });
@@ -43,6 +49,8 @@ export function BoardToolbar({
   users,
   types,
   meId,
+  defaultAssignee,
+  marketing,
   view,
   mobile,
   summary,
@@ -56,6 +64,9 @@ export function BoardToolbar({
   users: UserLite[];
   types: TaskType[];
   meId: string | undefined;
+  /** Persona que se filtra cuando la URL no trae `assigneeId`: uno mismo, o ninguna para Marketing. */
+  defaultAssignee: string;
+  marketing: boolean;
   view: BoardView;
   mobile: boolean;
   summary: { open: number; overdue: number; range?: { created: number; closed: number } } | null;
@@ -65,8 +76,8 @@ export function BoardToolbar({
   onClear: () => void;
   onNew: () => void;
 }) {
-  // «Limpiar» también vuelve de «Todas» a «Mis tareas»
-  const active = isFiltered(filters, view, meId) || (!!meId && !filters.assigneeId);
+  // «Limpiar» también vuelve de «Todas» a «Mis tareas» (Marketing no tiene ese paso: su valor por defecto ya es «todas»)
+  const active = isFiltered(filters, view, defaultAssignee) || (!!defaultAssignee && !filters.assigneeId);
   const mine = !!meId && filters.assigneeId === meId;
 
   return (
@@ -101,7 +112,7 @@ export function BoardToolbar({
       <div role="toolbar" aria-label="Filtros" className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0">
         {meId && (
           <button type="button" className="pill" aria-pressed={mine} onClick={() => onChange('assigneeId', mine ? '' : meId)}>
-            <UserCheck {...icon} /> Mis tareas
+            <UserCheck {...icon} /> {marketing ? 'Asignadas a mí' : 'Mis tareas'}
           </button>
         )}
         <button type="button" className="pill" aria-pressed={filters.due === 'overdue'} onClick={() => onChange('due', filters.due === 'overdue' ? '' : 'overdue')}>
@@ -118,9 +129,9 @@ export function BoardToolbar({
           label="Persona"
           sheet={mobile}
           value={mine ? '' : filters.assigneeId}
-          // al quitar la persona se vuelve a «Mis tareas»
-          onChange={(v) => onChange('assigneeId', v || meId || '')}
-          options={withoutMarketing(users, filters.assigneeId ? [filters.assigneeId] : []).map((u) => ({ id: u.id, label: u.id === meId ? `${u.name} (tú)` : u.name, lead: <Avatar name={u.name} decorative /> }))}
+          // al quitar la persona se vuelve al valor por defecto («Mis tareas»; «todas» para Marketing)
+          onChange={(v) => onChange('assigneeId', v || defaultAssignee)}
+          options={users.map((u) => ({ id: u.id, label: u.id === meId ? `${u.name} (tú)` : u.name, lead: <Avatar name={u.name} decorative /> }))}
         />
         <FilterPill
           icon={Flag}

@@ -3,17 +3,19 @@ import {
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
-import { AuthUser, CurrentUser } from '../common/decorators';
+import { AllowMarketing, AuthUser, CurrentUser } from '../common/decorators';
 import { sendFile } from '../common/send-file';
 import { CommentsService } from './comments.service';
 
+/** Marketing accede, pero el servicio comprueba que la tarea sea suya (creada o asignada). */
+@AllowMarketing()
 @Controller()
 export class CommentsController {
   constructor(private comments: CommentsService) {}
 
   @Get('tasks/:taskId/comments')
-  list(@Param('taskId', ParseUUIDPipe) taskId: string) {
-    return this.comments.list(taskId);
+  list(@Param('taskId', ParseUUIDPipe) taskId: string, @CurrentUser() user: AuthUser) {
+    return this.comments.list(taskId, user);
   }
 
   @Post('tasks/:taskId/comments')
@@ -33,8 +35,9 @@ export class CommentsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('download') download: string | undefined,
     @Res() res: Response,
+    @CurrentUser() user: AuthUser,
   ) {
-    const { attachment, stream } = await this.comments.getAttachment(id);
+    const { attachment, stream } = await this.comments.getAttachment(id, user);
     sendFile(res, attachment, stream, download);
   }
 }

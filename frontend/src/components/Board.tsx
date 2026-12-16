@@ -10,7 +10,7 @@ import { useToast } from '@/lib/toast';
 import { useMobile } from '@/lib/useMediaQuery';
 import type { Task, TaskStatus, TaskType, UserLite } from '@/lib/types';
 import { dayBound } from './DateRangePill';
-import { BoardToolbar, FILTER_KEYS, isFiltered, type BoardView, type Filters } from './BoardToolbar';
+import { BoardToolbar, defaultAssigneeFor, FILTER_KEYS, isFiltered, type BoardView, type Filters } from './BoardToolbar';
 import { EmptyState } from './EmptyState';
 import { KanbanView } from './KanbanView';
 import { NewTaskDialog } from './NewTaskDialog';
@@ -32,12 +32,15 @@ export function Board() {
   const { user } = useAuth();
   const mobile = useMobile();
 
+  const marketing = user?.role === 'marketing';
+  // persona por defecto: uno mismo; Marketing no tiene (el backend ya lo acota a sus tareas)
+  const defaultAssignee = defaultAssigneeFor(user);
   const rawDue = params.get('due');
   const rawSort = params.get('sort') as ListSort | null;
-  // sin parámetro son mis tareas; «all» son las de todos (assigneeId vacío)
+  // sin parámetro rige la persona por defecto (mis tareas; todas las visibles para Marketing); «all» son las de todos (assigneeId vacío)
   const rawAssignee = params.get('assigneeId');
   const filters: Filters = {
-    assigneeId: rawAssignee === 'all' ? '' : rawAssignee ?? user?.id ?? '',
+    assigneeId: rawAssignee === 'all' ? '' : rawAssignee ?? defaultAssignee,
     priority: params.get('priority') ?? '',
     typeId: params.get('typeId') ?? '',
     due: rawDue === 'overdue' || rawDue === 'soon' ? rawDue : '',
@@ -99,8 +102,8 @@ export function Board() {
   function setFilter(key: keyof Filters, value: string) {
     const next = new URLSearchParams(window.location.search);
     if (key === 'assigneeId') {
-      // mías es el valor por defecto (sin parámetro); vacío es «todas»
-      if (value === user?.id) next.delete(key); else next.set(key, value || 'all');
+      // el valor por defecto va sin parámetro; si no, vacío es «todas»
+      if (value === defaultAssignee) next.delete(key); else next.set(key, value || 'all');
     } else if (value && !(key === 'sort' && value === 'manual')) next.set(key, value); else next.delete(key);
     setUrl(next);
   }
@@ -172,7 +175,7 @@ export function Board() {
     }
   }
 
-  const filtered = isFiltered(filters, view, user?.id);
+  const filtered = isFiltered(filters, view, defaultAssignee);
   const mineView = !!user && filters.assigneeId === user.id;
   const ready = loaded && mobile !== null && !!user;
 
@@ -183,6 +186,8 @@ export function Board() {
         users={users}
         types={types}
         meId={user?.id}
+        defaultAssignee={defaultAssignee}
+        marketing={marketing}
         view={view}
         mobile={mobile === true}
         summary={summary}
@@ -208,7 +213,7 @@ export function Board() {
           title="Todavía no hay tareas"
           action={<button className="btn-accent" onClick={() => setShowNew(true)}><Plus {...icon} /> Crear la primera tarea</button>}
         >
-          Crea la primera para empezar a organizar el trabajo del equipo.
+          {marketing ? 'Aquí aparecerán las tareas que crees o que te asignen.' : 'Crea la primera para empezar a organizar el trabajo del equipo.'}
         </EmptyState>
       ) : shown.length === 0 ? (
         <EmptyState
