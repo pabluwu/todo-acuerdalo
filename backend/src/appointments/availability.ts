@@ -9,14 +9,17 @@ export interface AppointmentConfig {
   slotMinutes: number;
   /** Días hacia adelante (desde mañana) que se ofrecen. */
   windowDays: number;
+  /** Horas mínimas de anticipación: un bloque que empieza antes de ahora + este valor no se ofrece ni se reserva. */
+  minNoticeHours: number;
 }
 
 export const DEFAULT_APPOINTMENT_CONFIG: AppointmentConfig = {
   timeZone: 'America/Santiago',
   dayStartMin: 9 * 60,
   dayEndMin: 18 * 60,
-  slotMinutes: 30,
+  slotMinutes: 60,
   windowDays: 30,
+  minNoticeHours: 24,
 };
 
 function parseClock(value: string | undefined, fallback: number): number {
@@ -40,6 +43,7 @@ export function readAppointmentConfig(get: (key: string) => string | undefined):
     dayEndMin: parseClock(get('APPOINTMENT_DAY_END'), d.dayEndMin),
     slotMinutes: parsePositive(get('APPOINTMENT_SLOT_MINUTES'), d.slotMinutes),
     windowDays: parsePositive(get('APPOINTMENT_WINDOW_DAYS'), d.windowDays),
+    minNoticeHours: parsePositive(get('APPOINTMENT_MIN_NOTICE_HOURS'), d.minNoticeHours),
   };
   return cfg.dayEndMin > cfg.dayStartMin ? cfg : { ...cfg, dayStartMin: d.dayStartMin, dayEndMin: d.dayEndMin };
 }
@@ -84,9 +88,14 @@ export function windowBounds(now: Date, cfg: AppointmentConfig): { from: Date; t
   return { from: zonedMidnight(y, m, d + 1, cfg.timeZone), to: zonedMidnight(y, m, d + cfg.windowDays + 1, cfg.timeZone) };
 }
 
+/** Instante más temprano en que puede empezar un bloque reservable: ahora + minNoticeHours (inclusive). */
+export function earliestStart(now: Date, cfg: AppointmentConfig): Date {
+  return new Date(now.getTime() + cfg.minNoticeHours * 3_600_000);
+}
+
 /**
- * Todos los bloques posibles (sin considerar ocupación): lunes a viernes, desde mañana
- * hasta hoy + windowDays. El día en curso nunca se ofrece. Solo días con al menos un bloque.
+ * Todos los bloques posibles (sin considerar ocupación ni anticipación mínima): lunes a viernes,
+ * desde mañana hasta hoy + windowDays. El día en curso nunca se ofrece. Solo días con al menos un bloque.
  */
 export function generateSlots(now: Date, cfg: AppointmentConfig): DaySlots[] {
   const { y, m, d } = localYmd(now, cfg.timeZone);
@@ -127,7 +136,8 @@ function busyInterval(e: BusyEvent, timeZone: string): { start: Date; end: Date 
 
 /**
  * Bloques disponibles: un bloque se ofrece si al menos un usuario activo no tiene un evento
- * que se solape y ninguna cita activa lo ocupa. Solo devuelve días con bloques libres.
+ * que se solape y ninguna cita activa lo ocupa. Se descartan los bloques que empiezan antes de
+ * ahora + minNoticeHours (uno que empieza justo en ese instante sí se ofrece). Solo devuelve días con bloques libres.
  */
 export function computeAvailability(
   now: Date,
@@ -144,9 +154,11 @@ export function computeAvailability(
   const taken = appointments.map((a) => ({ start: new Date(a.startAt), end: new Date(a.endAt) }));
   const overlaps = (list: { start: Date; end: Date }[], s: Slot) => list.some((b) => rangeOverlaps(b.start, b.end, s.start, s.end));
 
+  const earliest = earliestStart(now, cfg).getTime();
   const result: DaySlots[] = [];
   for (const day of generateSlots(now, cfg)) {
     const slots = day.slots.filter((s) => {
+      if (s.start.getTime() < earliest) return false;
       if (overlaps(taken, s)) return false;
       return [...busyByUser.values()].some((busy) => !overlaps(busy, s));
     });

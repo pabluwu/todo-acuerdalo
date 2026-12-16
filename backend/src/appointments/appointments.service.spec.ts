@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { AppointmentsService } from './appointments.service';
 
-const NOW = new Date('2026-10-12T15:00:00Z'); // lunes 12:00 en Santiago
+const NOW = new Date('2026-10-12T11:00:00Z'); // lunes 08:00 en Santiago: el bloque de prueba queda a 25 h
 const SLOT = '2026-10-13T12:00:00.000Z'; // martes 09:00 Santiago (UTC-3)
 const actor: any = { id: 'adm', email: 'adm@t.com', name: 'Admin', role: 'admin' };
 const user = (id: string) => ({ id, name: `User ${id}`, email: `${id}@t.com`, isActive: true });
@@ -9,7 +9,7 @@ const user = (id: string) => ({ id, name: `User ${id}`, email: `${id}@t.com`, is
 function makeAppointment(over: any = {}) {
   return {
     id: 'ap1', eventId: 'e1', clientName: 'Cliente', clientEmail: 'c@x.com', clientPhone: '+56911112222', description: 'Caso',
-    startAt: new Date(SLOT), endAt: new Date('2026-10-13T12:30:00Z'), status: 'solicitada', origin: 'external',
+    startAt: new Date(SLOT), endAt: new Date('2026-10-13T13:00:00Z'), status: 'solicitada', origin: 'external',
     statusChangedAt: null, statusChangedById: null, createdAt: new Date(), updatedAt: new Date(), ...over,
   };
 }
@@ -39,7 +39,7 @@ function setup(opts: { appointment?: any; events?: any[]; taken?: any[]; saveErr
   const eventsService: any = {
     remove: jest.fn(async () => ({ ok: true })),
     getOrFail: jest.fn(async () => ({
-      id: 'e-new', title: 'Cita: Ana', description: '', location: '', startAt: new Date(SLOT), endAt: new Date('2026-10-13T12:30:00Z'),
+      id: 'e-new', title: 'Cita: Ana', description: '', location: '', startAt: new Date(SLOT), endAt: new Date('2026-10-13T13:00:00Z'),
       allDay: false, participants: [user('a'), user('b')], createdBy: null,
     })),
   };
@@ -58,7 +58,7 @@ describe('AppointmentsService.createPublic', () => {
   it('crea evento y cita externa, con todos los usuarios activos, y emite los avisos', async () => {
     const { svc, manager, emitter, audit, contacts } = setup();
     const res = await svc.createPublic(dto(), NOW);
-    expect(res).toEqual({ id: 'ap-new', status: 'solicitada', startAt: SLOT, endAt: '2026-10-13T12:30:00.000Z' });
+    expect(res).toEqual({ id: 'ap-new', status: 'solicitada', startAt: SLOT, endAt: '2026-10-13T13:00:00.000Z' });
     expect(contacts.resolve).toHaveBeenCalledWith([{ name: 'Ana', email: 'ana@x.com' }], null);
     const [, eventData] = manager.save.mock.calls[0];
     expect(eventData).toMatchObject({ title: 'Cita: Ana', createdById: null, allDay: false });
@@ -72,9 +72,31 @@ describe('AppointmentsService.createPublic', () => {
   });
 
   it('409 si el bloque ya lo ocupa otra cita activa', async () => {
-    const { svc, dataSource } = setup({ taken: [{ startAt: new Date(SLOT), endAt: new Date('2026-10-13T12:30:00Z') }] });
+    const { svc, dataSource } = setup({ taken: [{ startAt: new Date(SLOT), endAt: new Date('2026-10-13T13:00:00Z') }] });
     await expect(svc.createPublic(dto(), NOW)).rejects.toBeInstanceOf(ConflictException);
     expect(dataSource.transaction).not.toHaveBeenCalled();
+  });
+
+  it('409 si la cita antigua de 30 min (09:30-10:00) ocupa parte del bloque', async () => {
+    const { svc, dataSource } = setup({ taken: [{ startAt: new Date('2026-10-13T12:30:00Z'), endAt: new Date('2026-10-13T13:00:00Z') }] });
+    await expect(svc.createPublic(dto(), NOW)).rejects.toBeInstanceOf(ConflictException);
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+  });
+
+  it('409 por falta de anticipación (bloque válido a menos de 24 h), sin abrir la transacción', async () => {
+    const { svc, dataSource, contacts } = setup();
+    const tooSoon = new Date('2026-10-12T12:00:01Z'); // el bloque queda a 23 h 59 min 59 s
+    await expect(svc.createPublic(dto(), tooSoon)).rejects.toMatchObject({
+      status: 409,
+      message: 'Las citas se agendan con al menos 24 horas de anticipación',
+    });
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+    expect(contacts.resolve).not.toHaveBeenCalled();
+  });
+
+  it('acepta un bloque que empieza exactamente 24 h después', async () => {
+    const { svc } = setup();
+    await expect(svc.createPublic(dto(), new Date('2026-10-12T12:00:00Z'))).resolves.toMatchObject({ id: 'ap-new' });
   });
 
   it('409 si todos los usuarios tienen un evento en ese bloque', async () => {

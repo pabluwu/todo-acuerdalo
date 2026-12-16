@@ -11,7 +11,7 @@ import { CalendarEvent } from '../entities/event.entity';
 import { User } from '../entities/user.entity';
 import { EventsService, notificationPayload } from '../events/events.service';
 import { AppointmentQueryDto, CreatePublicAppointmentDto } from './appointments.dto';
-import { AppointmentConfig, computeAvailability, generateSlots, readAppointmentConfig, windowBounds } from './availability';
+import { AppointmentConfig, computeAvailability, earliestStart, generateSlots, readAppointmentConfig, windowBounds } from './availability';
 
 /** Transiciones permitidas; `cancelada` es final. */
 const TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
@@ -141,6 +141,10 @@ export class AppointmentsService {
     // ¿es un bloque generado? (alineado, día hábil, dentro de la ventana y no hoy)
     const isSlot = generateSlots(now, this.cfg).some((d) => d.slots.some((s) => s.start.getTime() === start.getTime()));
     if (!isSlot) throw new BadRequestException('El horario no corresponde a un bloque de atención');
+    // es un bloque válido, pero empieza antes de la anticipación mínima
+    if (start.getTime() < earliestStart(now, this.cfg).getTime()) {
+      throw new ConflictException(`Las citas se agendan con al menos ${this.cfg.minNoticeHours} horas de anticipación`);
+    }
     const { days, activeUsers } = await this.computeFree(now);
     const slot = days.flatMap((d) => d.slots).find((s) => s.start.getTime() === start.getTime());
     if (!slot) throw new ConflictException('El horario ya no está disponible');
