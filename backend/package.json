@@ -8,6 +8,7 @@
     "start:dev": "nest start --watch",
     "lint": "eslint \"src/**/*.ts\"",
     "test": "jest",
+    "api-token": "node dist/scripts/api-token.js",
     "make-admin": "node dist/scripts/make-admin.js",
     "migrate-uploads": "node dist/scripts/migrate-uploads-to-r2.js",
     "storage:reorganize": "node dist/scripts/reorganize-r2-keys.js"

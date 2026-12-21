@@ -1,7 +1,8 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AllowMarketing, Public, Roles } from './decorators';
-import { RolesGuard } from './guards';
+import { UnauthorizedException } from '@nestjs/common';
+import { hashApiToken, JwtAuthGuard, RolesGuard } from './guards';
 
 class Plain { open() {} adminOnly() {} }
 class Marked { open() {} adminOnly() {} }
@@ -47,5 +48,62 @@ describe('RolesGuard', () => {
 
   it('una ruta sin usuario y sin ser pública con @Roles se rechaza', () => {
     expect(() => run(Plain, 'adminOnly', undefined)).toThrow(ForbiddenException);
+  });
+});
+
+describe('JwtAuthGuard con tokens de API', () => {
+  const TOKEN = 'acu_token-de-prueba';
+  const baseUser = { id: 'u1', email: 'bot@x.cl', name: 'Claude', role: 'user', isActive: true };
+  const build = (opts: { row?: any; user?: any }) => {
+    const update = jest.fn().mockResolvedValue(undefined);
+    const apiTokens: any = {
+      findOne: jest.fn(async ({ where }: any) => (opts.row && where.tokenHash === hashApiToken(TOKEN) && where.revokedAt ? opts.row : null)),
+      update,
+    };
+    const users: any = { findOne: jest.fn(async () => opts.user ?? null) };
+    const jwt: any = { verifyAsync: jest.fn(async (t: string) => { if (t !== 'jwt-ok') throw new Error('x'); return { sub: 'u1' }; }) };
+    const guard = new JwtAuthGuard(new Reflector(), jwt, users, apiTokens);
+    const req: any = { headers: {}, cookies: {} };
+    const run = (headers: Record<string, string>) => {
+      req.headers = headers;
+      return guard.canActivate({
+        getHandler: () => Plain.prototype.adminOnly,
+        getClass: () => Plain,
+        switchToHttp: () => ({ getRequest: () => req }),
+      } as any);
+    };
+    return { run, req, update };
+  };
+
+  it('token válido → req.user igual que con JWT', async () => {
+    const { run, req } = build({ row: { id: 't1', userId: 'u1', lastUsedAt: null }, user: baseUser });
+    await expect(run({ authorization: `Bearer ${TOKEN}` })).resolves.toBe(true);
+    expect(req.user).toMatchObject({ id: 'u1', email: 'bot@x.cl', role: 'user' });
+  });
+
+  it('actualiza last_used_at como máximo una vez por minuto', async () => {
+    const stale = build({ row: { id: 't1', userId: 'u1', lastUsedAt: new Date(Date.now() - 120_000) }, user: baseUser });
+    await stale.run({ authorization: `Bearer ${TOKEN}` });
+    expect(stale.update).toHaveBeenCalledTimes(1);
+    const fresh = build({ row: { id: 't1', userId: 'u1', lastUsedAt: new Date(Date.now() - 5_000) }, user: baseUser });
+    await fresh.run({ authorization: `Bearer ${TOKEN}` });
+    expect(fresh.update).not.toHaveBeenCalled();
+  });
+
+  it('token desconocido o revocado → 401', async () => {
+    const { run } = build({ row: undefined, user: baseUser });
+    await expect(run({ authorization: `Bearer ${TOKEN}` })).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('usuario inactivo → 401', async () => {
+    const { run } = build({ row: { id: 't1', userId: 'u1', lastUsedAt: null }, user: { ...baseUser, isActive: false } });
+    await expect(run({ authorization: `Bearer ${TOKEN}` })).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('el flujo JWT sigue funcionando', async () => {
+    const { run, req } = build({ user: baseUser });
+    await expect(run({ authorization: 'Bearer jwt-ok' })).resolves.toBe(true);
+    expect(req.user.id).toBe('u1');
+    await expect(run({ authorization: 'Bearer jwt-malo' })).rejects.toThrow(UnauthorizedException);
   });
 });

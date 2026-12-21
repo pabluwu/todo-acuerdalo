@@ -26,9 +26,10 @@ import { PushSubscription } from '../entities/push-subscription.entity';
 import { Log } from '../entities/log.entity';
 import { TaskType } from '../entities/task-type.entity';
 import { Task } from '../entities/task.entity';
+import { ApiToken } from '../entities/api-token.entity';
 import { User } from '../entities/user.entity';
 
-const features = TypeOrmModule.forFeature([User, TaskType, Task, Comment, Attachment, Log, CalendarEvent, EventSeries, ExternalContact, PasswordResetToken, Note, NoteShare, NoteAccessRequest, NoteFolder, NoteFile, Client, ClientNote, ClientFolder, ClientFile, PushSubscription, Publication, PublicationReviewer, PublicationVersion, PublicationVersionFile, PublicationApproval, PublicationComment, Appointment]);
+const features = TypeOrmModule.forFeature([User, TaskType, Task, Comment, Attachment, Log, CalendarEvent, EventSeries, ExternalContact, PasswordResetToken, Note, NoteShare, NoteAccessRequest, NoteFolder, NoteFile, Client, ClientNote, ClientFolder, ClientFile, PushSubscription, Publication, PublicationReviewer, PublicationVersion, PublicationVersionFile, PublicationApproval, PublicationComment, Appointment, ApiToken]);
 
 @Global()
 @Module({ imports: [features], exports: [features] })
