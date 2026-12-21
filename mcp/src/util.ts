@@ -27,6 +27,17 @@ export const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
 });
 
+export type ExtraContent =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string };
+
+const EXTRA = Symbol('extraContent');
+
+/** Un handler devuelve esto para añadir bloques de contenido (p. ej. una imagen) tras el JSON principal. */
+export function withContent(value: unknown, extra: ExtraContent[]) {
+  return { [EXTRA]: true as const, value, extra };
+}
+
 /** Registra una herramienta; cualquier error se devuelve como { isError: true } en lugar de romper el servidor. */
 export function defineTool<S extends ZodRawShape>(server: McpServer, def: ToolDef<S>): void {
   server.registerTool(
@@ -41,7 +52,12 @@ export function defineTool<S extends ZodRawShape>(server: McpServer, def: ToolDe
     },
     (async (args: unknown) => {
       try {
-        return text(await def.handler(args));
+        const out = await def.handler(args);
+        if (out && typeof out === 'object' && EXTRA in out) {
+          const r = out as ReturnType<typeof withContent>;
+          return { content: [...text(r.value).content, ...r.extra] };
+        }
+        return text(out);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { isError: true, content: [{ type: 'text' as const, text: msg }] };

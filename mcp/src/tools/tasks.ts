@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { api, apiMultipart } from '../client.js';
+import { prepareUploads, uploadFiles, uploadMaxMb } from '../files.js';
 import { defineTool, lite, trunc } from '../util.js';
 
 const STATUSES = ['not_started', 'in_progress', 'completed'] as const;
@@ -115,7 +116,7 @@ export function registerTaskTools(server: McpServer) {
   defineTool(server, {
     name: 'ver_tarea',
     title: 'Ver tarea',
-    description: 'Detalle completo de una tarea, incluidos sus comentarios (con nombres de adjuntos; los archivos no se descargan).',
+    description: 'Detalle completo de una tarea, incluidos sus comentarios (cada adjunto con id, nombre, tipo y tamaño; para bajarlo usa descargar_archivo con origen=tarea y fileId = id del adjunto).',
     inputSchema: { id: uuid.describe('ID de la tarea') },
     readOnly: true,
     handler: async (a) => {
@@ -198,15 +199,22 @@ export function registerTaskTools(server: McpServer) {
     name: 'comentar_tarea',
     title: 'Comentar tarea',
     description:
-      'Agrega un comentario a una tarea. Notifica por correo a asignados y administradores, y a los usuarios mencionados. ' +
-      'mentionIds: IDs de usuarios a etiquetar (ver listar_usuarios). No adjunta archivos.',
+      'Agrega un comentario a una tarea, con archivos adjuntos opcionales. Notifica por correo a asignados y administradores, y a los usuarios mencionados. ' +
+      'mentionIds: IDs de usuarios a etiquetar (ver listar_usuarios). ' +
+      'archivos: hasta 10 rutas locales absolutas (o con ~); deben estar dentro de la carpeta permitida (ACUERDALO_FILES_ROOT, por defecto el home), sin rutas ocultas ni claves/.env. ' +
+      'Máximo ' + uploadMaxMb() + ' MB por archivo. body puede ir vacío si se adjunta al menos un archivo. Confirma con el usuario antes de subir archivos.',
     inputSchema: {
       taskId: uuid.describe('ID de la tarea'),
-      body: z.string().min(1).describe('Texto del comentario'),
+      body: z.string().default('').describe('Texto del comentario (puede ser vacío si hay archivos)'),
       mentionIds: z.array(uuid).optional().describe('IDs de los usuarios a mencionar'),
+      archivos: z.array(z.string().min(1)).max(10).optional().describe('Rutas locales de archivos a adjuntar (máx. 10)'),
     },
     readOnly: false,
-    handler: async ({ taskId, body, mentionIds }) =>
-      comment(await apiMultipart<RawComment>(`/tasks/${taskId}/comments`, { body, mentionIds })),
+    handler: async ({ taskId, body, mentionIds, archivos }) => {
+      const text = (body ?? '').trim();
+      if (!text && !archivos?.length) throw new Error('El comentario no puede estar vacío: indica body o archivos');
+      const files = archivos?.length ? await prepareUploads(archivos, uploadMaxMb()) : [];
+      return comment(await uploadFiles<RawComment>(`/tasks/${taskId}/comments`, files, { body: text, mentionIds }));
+    },
   });
 }

@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { api } from '../client.js';
+import { prepareUploads, publicationMaxMb, uploadFiles } from '../files.js';
 import { defineTool, trunc } from '../util.js';
 
 const uuid = z.string().uuid();
@@ -47,7 +48,7 @@ const detail = (p: PubDetail) => ({
   reviewers: p.reviewers,
   versions: p.versions.map((v) => ({
     id: v.id, number: v.number, note: v.note, uploadedBy: v.uploadedBy, createdAt: v.createdAt,
-    files: v.files.map((f) => ({ name: f.originalName, mimeType: f.mimeType, size: f.size })),
+    files: v.files.map((f) => ({ id: f.id, name: f.originalName, mimeType: f.mimeType, size: f.size })),
     approvals: v.approvals.map((a) => ({ userId: a.userId, decision: a.decision, createdAt: a.createdAt })),
   })),
   comments: p.comments.map((c) => ({
@@ -84,7 +85,7 @@ export function registerPublicationTools(server: McpServer) {
     name: 'ver_publicacion',
     title: 'Ver publicación',
     description:
-      'Detalle completo de una publicación: texto (caption), brief, revisores, versiones (con archivos y decisiones) y comentarios. Los archivos no se descargan.',
+      'Detalle completo de una publicación: texto (caption), brief, revisores, versiones (con archivos —id, nombre, tipo, tamaño— y decisiones) y comentarios. Para bajar un archivo usa descargar_archivo con origen=publicacion y fileId.',
     inputSchema: { id: uuid.describe('ID de la publicación') },
     readOnly: true,
     handler: async (a) => detail(await api<PubDetail>(`/publications/${a.id}`)),
@@ -94,7 +95,7 @@ export function registerPublicationTools(server: McpServer) {
     name: 'crear_publicacion',
     title: 'Crear publicación',
     description:
-      'Crea una publicación (queda en idea; sin archivos: las versiones se suben desde la app). Por defecto TODOS los usuarios activos pasan a ser revisores y se les notifica; ' +
+      'Crea una publicación (queda en idea; sin archivos: las versiones se suben con subir_version_publicacion). Por defecto TODOS los usuarios activos pasan a ser revisores y se les notifica; ' +
       'indica reviewerIds para limitarlo (los bots nunca son revisores). Confirma con el usuario antes. ' +
       `Plataformas — ${PLATFORM_DOC}.`,
     inputSchema: {
@@ -179,6 +180,38 @@ export function registerPublicationTools(server: McpServer) {
         publicationId: r.publicationId, publicationTitle: r.publicationTitle, actor: r.actor?.name ?? null,
         action: r.action, detail: trunc(r.detail), createdAt: r.createdAt,
       }));
+    },
+  });
+
+  defineTool(server, {
+    name: 'subir_version_publicacion',
+    title: 'Subir versión de publicación',
+    description:
+      'Sube una nueva versión (archivos) a una publicación. Solo posible mientras está en idea o en edición (pasa a edición y notifica a los revisores; las aprobaciones previas dejan de contar). ' +
+      'Formato video: exactamente 1 archivo de video (mp4, mov, webm…). Formato post: de 1 a 20 imágenes (la primera es la lámina 1). ' +
+      'archivos: rutas locales absolutas (o con ~) dentro de la carpeta permitida (ACUERDALO_FILES_ROOT, por defecto el home), sin rutas ocultas ni claves/.env. ' +
+      `Máximo ${publicationMaxMb()} MB por archivo; los videos grandes pueden tardar (espera de hasta 30 min). Confirma con el usuario antes.`,
+    inputSchema: {
+      id: uuid.describe('ID de la publicación'),
+      archivos: z.array(z.string().min(1)).min(1).max(20).describe('Rutas locales de los archivos (video: 1; post: 1-20 imágenes)'),
+      nota: z.string().max(5000).optional().describe('Nota de la versión (qué cambió)'),
+    },
+    readOnly: false,
+    handler: async ({ id, archivos, nota }) => {
+      const pub = await api<PubDetail & { format: string }>(`/publications/${id}`);
+      if (pub.status !== 'idea' && pub.status !== 'edicion') {
+        throw new Error(`Solo se pueden subir versiones mientras la publicación está en idea o en edición (ahora: ${pub.status})`);
+      }
+      const files = await prepareUploads(archivos, publicationMaxMb());
+      if (pub.format === 'video') {
+        if (files.length !== 1) throw new Error('Una versión de video lleva exactamente 1 archivo');
+        if (!files[0].mimeType.startsWith('video/')) throw new Error(`«${files[0].name}» no parece un video (tipo ${files[0].mimeType})`);
+      } else {
+        if (files.length > 20) throw new Error('Una versión admite hasta 20 imágenes');
+        const bad = files.find((f) => !f.mimeType.startsWith('image/'));
+        if (bad) throw new Error(`«${bad.name}» no es una imagen (tipo ${bad.mimeType}): un post solo admite imágenes`);
+      }
+      return detail(await uploadFiles<PubDetail>(`/publications/${id}/versions`, files, { note: nota }, 'publication'));
     },
   });
 }

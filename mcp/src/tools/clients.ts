@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { api } from '../client.js';
+import { prepareUploads, uploadFiles, uploadMaxMb } from '../files.js';
 import { defineTool, lite, trunc } from '../util.js';
 
 const uuid = z.string().uuid();
@@ -26,7 +27,7 @@ interface NoteSummary {
 }
 interface NoteFull {
   id: string; title: string; body: string; visibility: string; folderId: string | null; owner: Lite | null;
-  updatedBy: Lite | null; myAccess: string; files: { originalName: string; mimeType: string; size: number }[];
+  updatedBy: Lite | null; myAccess: string; files: { id: string; originalName: string; mimeType: string; size: number }[];
   createdAt: string; updatedAt: string;
 }
 interface NoteList {
@@ -51,7 +52,7 @@ const noteSummary = (n: NoteSummary) => ({
 const noteFull = (n: NoteFull) => ({
   id: n.id, title: n.title, body: n.body, visibility: n.visibility, folderId: n.folderId, owner: lite(n.owner),
   updatedBy: lite(n.updatedBy), myAccess: n.myAccess,
-  files: n.files.map((f) => ({ name: f.originalName, mimeType: f.mimeType, size: f.size })),
+  files: n.files.map((f) => ({ id: f.id, name: f.originalName, mimeType: f.mimeType, size: f.size })),
   createdAt: n.createdAt, updatedAt: n.updatedAt,
 });
 
@@ -77,7 +78,7 @@ export function registerClientTools(server: McpServer) {
   defineTool(server, {
     name: 'ver_cliente',
     title: 'Ver cliente',
-    description: 'Ficha completa de un cliente (datos de contacto, materia, demandado e historia del caso). Contiene datos personales y sensibles: úsalo solo si hace falta.',
+    description: 'Ficha completa de un cliente (datos de contacto, materia, demandado e historia del caso). Contiene datos personales y sensibles: úsalo solo si hace falta. Los archivos del cliente se ven con archivos_cliente.',
     inputSchema: { id: uuid.describe('ID del cliente') },
     readOnly: true,
     handler: async (a) => {
@@ -149,7 +150,7 @@ export function registerClientTools(server: McpServer) {
   defineTool(server, {
     name: 'ver_nota',
     title: 'Ver nota',
-    description: 'Texto completo de una nota general.',
+    description: 'Texto completo de una nota general, con sus archivos (id, nombre, tipo, tamaño; descárgalos con descargar_archivo origen=nota, padreId = id de la nota).',
     inputSchema: { id: uuid.describe('ID de la nota') },
     readOnly: true,
     handler: async (a) => noteFull(await api<NoteFull>(`/notes/${a.id}`)),
@@ -186,5 +187,73 @@ export function registerClientTools(server: McpServer) {
     },
     readOnly: false,
     handler: async ({ id, ...body }) => noteFull(await api<NoteFull>(`/notes/${id}`, { method: 'PATCH', body })),
+  });
+
+  const fileLite = (f: { id: string; originalName: string; mimeType: string; size: number; folderId?: string | null; createdAt?: string }) => ({
+    id: f.id, name: f.originalName, mimeType: f.mimeType, size: f.size, folderId: f.folderId ?? null, createdAt: f.createdAt,
+  });
+  const FILE_RULES =
+    'archivos: rutas locales absolutas (o con ~) dentro de la carpeta permitida (ACUERDALO_FILES_ROOT, por defecto el home), sin rutas ocultas ni claves/.env. ' +
+    `Máximo ${uploadMaxMb()} MB por archivo. Confirma con el usuario antes.`;
+
+  defineTool(server, {
+    name: 'archivos_cliente',
+    title: 'Archivos de un cliente',
+    description:
+      'Lista las carpetas y archivos de un cliente (de una carpeta, o de la raíz si se omite folderId). Cada archivo trae id, nombre, tipo y tamaño: ' +
+      'descárgalo con descargar_archivo origen=cliente (padreId = id del cliente, fileId = id del archivo). Contiene documentos sensibles: úsalo solo si hace falta.',
+    inputSchema: {
+      id: uuid.describe('ID del cliente'),
+      folderId: uuid.optional().describe('ID de carpeta; omitido = raíz'),
+    },
+    readOnly: true,
+    handler: async (a) => {
+      const r = await api<{
+        folder: { id: string; name: string } | null; breadcrumb: Lite[];
+        folders: { id: string; name: string; itemCount: number }[];
+        files: { id: string; originalName: string; mimeType: string; size: number; folderId: string | null; createdAt: string }[];
+      }>(`/clients/${a.id}/folders`, { query: { parent: a.folderId } });
+      return {
+        folder: r.folder ? { id: r.folder.id, name: r.folder.name } : null,
+        breadcrumb: r.breadcrumb,
+        folders: r.folders.map((f) => ({ id: f.id, name: f.name, itemCount: f.itemCount })),
+        files: r.files.map(fileLite),
+      };
+    },
+  });
+
+  defineTool(server, {
+    name: 'subir_archivo_cliente',
+    title: 'Subir archivos a un cliente',
+    description:
+      'Sube hasta 10 archivos a la ficha de un cliente (opcionalmente dentro de una carpeta; ver archivos_cliente). Queda en la auditoría. ' + FILE_RULES,
+    inputSchema: {
+      id: uuid.describe('ID del cliente'),
+      archivos: z.array(z.string().min(1)).min(1).max(10).describe('Rutas locales de los archivos (máx. 10)'),
+      folderId: uuid.optional().describe('ID de la carpeta destino; omitido = raíz'),
+    },
+    readOnly: false,
+    handler: async ({ id, archivos, folderId }) => {
+      const files = await prepareUploads(archivos, uploadMaxMb());
+      const rows = await uploadFiles<Parameters<typeof fileLite>[0][]>(`/clients/${id}/files`, files, { folderId });
+      return { uploaded: rows.length, files: rows.map(fileLite) };
+    },
+  });
+
+  defineTool(server, {
+    name: 'subir_archivo_nota',
+    title: 'Subir archivos a una nota',
+    description:
+      'Sube hasta 10 archivos a una nota general (requiere permiso de edición: myAccess owner o edit). ' + FILE_RULES,
+    inputSchema: {
+      id: uuid.describe('ID de la nota'),
+      archivos: z.array(z.string().min(1)).min(1).max(10).describe('Rutas locales de los archivos (máx. 10)'),
+    },
+    readOnly: false,
+    handler: async ({ id, archivos }) => {
+      const files = await prepareUploads(archivos, uploadMaxMb());
+      const rows = await uploadFiles<Parameters<typeof fileLite>[0][]>(`/notes/${id}/files`, files);
+      return { uploaded: rows.length, files: rows.map(fileLite) };
+    },
   });
 }

@@ -1,4 +1,6 @@
 // Cliente HTTP mínimo para la API de Acuérdalo. Nunca registra el token.
+import { createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
 
 export interface Config {
   baseUrl: string;
@@ -54,15 +56,38 @@ export class ApiError extends Error {
   }
 }
 
-async function send<T>(url: string, init: RequestInit, method: string, path: string): Promise<T> {
-  let res: Response;
+async function doFetch(url: string, init: RequestInit, method: string, path: string, timeoutMs: number): Promise<Response> {
   try {
-    res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   } catch (e) {
     const err = e as Error & { cause?: { code?: string; message?: string } };
     const detail = err.cause?.code ?? err.cause?.message ?? err.message;
+    if (err.name === 'TimeoutError') throw new Error(`Tiempo de espera agotado en ${method} ${path} (${Math.round(timeoutMs / 1000)} s)`);
     throw new Error(`No se pudo conectar con la API (${method} ${path}): ${detail}`);
   }
+}
+
+/** Convierte una respuesta de error en ApiError con el mensaje del servidor. */
+async function failure(res: Response, method: string, path: string): Promise<ApiError> {
+  const text = await res.text().catch(() => '');
+  let data: unknown = text;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    /* texto plano */
+  }
+  let msg = res.statusText || 'Error';
+  if (data && typeof data === 'object' && 'message' in data) {
+    const m = (data as { message: unknown }).message;
+    msg = Array.isArray(m) ? m.join('; ') : String(m);
+  } else if (typeof data === 'string' && data) {
+    msg = data.slice(0, 300);
+  }
+  return new ApiError(res.status, `Error ${res.status} en ${method} ${path}: ${msg}`);
+}
+
+async function send<T>(url: string, init: RequestInit, method: string, path: string, timeoutMs = TIMEOUT_MS): Promise<T> {
+  const res = await doFetch(url, init, method, path, timeoutMs);
   const text = await res.text();
   let data: unknown = undefined;
   if (text) {
@@ -103,17 +128,86 @@ export async function api<T = unknown>(
   );
 }
 
-/** POST multipart/form-data. Un campo con array se repite una vez por elemento. */
+export interface UploadPart {
+  field: string;
+  /** Ruta ya validada del archivo local. */
+  path: string;
+  /** Nombre original que verá el servidor. */
+  name: string;
+  mimeType: string;
+  size: number;
+}
+
+const quote = (s: string) => s.replace(/[\r\n]/g, ' ').replace(/"/g, '%22');
+
+/**
+ * Cuerpo multipart propio: FormData de undici NO hace streaming (carga el archivo entero en memoria),
+ * así que los archivos se leen de disco por tramos. Devuelve el tamaño exacto para fijar Content-Length.
+ */
+function multipartStream(fields: [string, string][], parts: UploadPart[]) {
+  const boundary = `----acuerdalo${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+  const enc = new TextEncoder();
+  const head = (p: UploadPart) =>
+    enc.encode(`--${boundary}\r\nContent-Disposition: form-data; name="${p.field}"; filename="${quote(p.name)}"\r\nContent-Type: ${p.mimeType}\r\n\r\n`);
+  const fieldChunks = fields.map(([k, v]) =>
+    enc.encode(`--${boundary}\r\nContent-Disposition: form-data; name="${quote(k)}"\r\n\r\n${v}\r\n`),
+  );
+  const tail = enc.encode(`--${boundary}--\r\n`);
+  const crlf = enc.encode('\r\n');
+  const length =
+    fieldChunks.reduce((n, c) => n + c.length, 0) +
+    parts.reduce((n, p) => n + head(p).length + p.size + crlf.length, 0) +
+    tail.length;
+
+  async function* gen(): AsyncGenerator<Uint8Array> {
+    for (const c of fieldChunks) yield c;
+    for (const p of parts) {
+      yield head(p);
+      let sent = 0;
+      for await (const chunk of createReadStream(p.path)) {
+        sent += (chunk as Buffer).length;
+        yield chunk as Buffer;
+      }
+      if (sent !== p.size) throw new Error(`El archivo «${p.name}» cambió mientras se subía`);
+      yield crlf;
+    }
+    yield tail;
+  }
+  return { body: Readable.toWeb(Readable.from(gen())) as ReadableStream<Uint8Array>, boundary, length };
+}
+
+/** POST multipart/form-data. Un campo con array se repite una vez por elemento. Los archivos se envían en streaming. */
 export async function apiMultipart<T = unknown>(
   path: string,
   fields: Record<string, string | string[] | undefined>,
+  opts: { files?: UploadPart[]; timeoutMs?: number } = {},
 ): Promise<T> {
-  const form = new FormData();
+  const flat: [string, string][] = [];
   for (const [k, v] of Object.entries(fields)) {
     if (v === undefined) continue;
-    if (Array.isArray(v)) for (const item of v) form.append(k, item);
-    else form.append(k, v);
+    if (Array.isArray(v)) for (const item of v) flat.push([k, item]);
+    else flat.push([k, v]);
   }
-  // sin Content-Type: fetch pone el boundary
-  return send<T>(buildUrl(path), { method: 'POST', headers: headers(), body: form }, 'POST', path);
+  const { body, boundary, length } = multipartStream(flat, opts.files ?? []);
+  return send<T>(
+    buildUrl(path),
+    {
+      method: 'POST',
+      headers: headers({ 'Content-Type': `multipart/form-data; boundary=${boundary}`, 'Content-Length': String(length) }),
+      body,
+      // @ts-expect-error duplex es obligatorio para cuerpos en streaming (undici) y falta en los tipos DOM
+      duplex: 'half',
+    },
+    'POST',
+    path,
+    opts.timeoutMs ?? TIMEOUT_MS,
+  );
+}
+
+/** GET de un archivo: devuelve la respuesta sin consumir el cuerpo (el llamador lo hace en streaming). */
+export async function apiDownload(path: string, timeoutMs: number): Promise<Response> {
+  const res = await doFetch(buildUrl(path), { method: 'GET', headers: headers({ Accept: '*/*' }) }, 'GET', path, timeoutMs);
+  if (!res.ok) throw await failure(res, 'GET', path);
+  if (!res.body) throw new Error(`Respuesta vacía en GET ${path}`);
+  return res;
 }
