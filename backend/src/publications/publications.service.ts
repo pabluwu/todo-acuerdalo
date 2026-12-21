@@ -77,7 +77,7 @@ export class PublicationsService {
 
   private async reviewerStates(publicationId: string, m: EntityManager = this.dataSource.manager): Promise<{ userId: string; isActive: boolean }[]> {
     const rows: { user_id: string; is_active: boolean }[] = await m.query(
-      `SELECT r.user_id, u.is_active FROM publication_reviewers r JOIN users u ON u.id = r.user_id WHERE r.publication_id = $1`,
+      `SELECT r.user_id, (u.is_active AND NOT u.is_bot) AS is_active FROM publication_reviewers r JOIN users u ON u.id = r.user_id WHERE r.publication_id = $1`,
       [publicationId],
     );
     return rows.map((r) => ({ userId: r.user_id, isActive: r.is_active }));
@@ -95,7 +95,7 @@ export class PublicationsService {
   }
 
   private async activeUsers(ids: string[]): Promise<User[]> {
-    return ids.length ? this.users.find({ where: { id: In(ids), isActive: true } }) : [];
+    return ids.length ? this.users.find({ where: { id: In(ids), isActive: true, isBot: false } }) : [];
   }
 
   // --------------------------------------------------------------- resúmenes
@@ -106,7 +106,7 @@ export class PublicationsService {
     const ids = rows.map((p) => p.id);
     const [revRows, latestRows, commentRows, users] = await Promise.all([
       this.dataSource.query(
-        `SELECT r.publication_id AS pid, r.user_id AS uid, u.is_active AS active
+        `SELECT r.publication_id AS pid, r.user_id AS uid, (u.is_active AND NOT u.is_bot) AS active
            FROM publication_reviewers r JOIN users u ON u.id = r.user_id WHERE r.publication_id = ANY($1::uuid[])`,
         [ids],
       ) as Promise<{ pid: string; uid: string; active: boolean }[]>,
@@ -264,7 +264,7 @@ export class PublicationsService {
 
   /** Revisores válidos: solo usuarios activos. Sin lista, todos los activos. */
   private async resolveReviewers(reviewerIds: string[] | undefined): Promise<string[]> {
-    if (reviewerIds === undefined) return (await this.users.find({ where: { isActive: true }, select: { id: true } })).map((u) => u.id);
+    if (reviewerIds === undefined) return (await this.users.find({ where: { isActive: true, isBot: false }, select: { id: true } })).map((u) => u.id);
     return (await this.activeUsers([...new Set(reviewerIds)])).map((u) => u.id);
   }
 

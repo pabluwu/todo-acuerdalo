@@ -31,6 +31,23 @@ Las migraciones de TypeORM se ejecutan automáticamente al arrancar el backend (
    El script ejecuta JavaScript compilado (`node dist/scripts/make-admin.js`), por lo que funciona dentro del contenedor de producción y deja constancia en la tabla `logs`.
 3. Inicia sesión. Desde *Usuarios* puedes aprobar o desactivar cuentas y hacer administradores a otros usuarios; *Tipos* gestiona los tipos de tarea y *Logs* muestra la auditoría. Estas secciones solo aparecen para administradores.
 
+## MCP / tokens de API
+
+Un usuario **bot** (p. ej. «Claude») se autentica con tokens de API revocables: `Authorization: Bearer acu_...`. Solo se guarda el hash SHA-256; el token se muestra una única vez.
+
+```bash
+# 1. crear (o actualizar) el usuario bot
+docker compose exec backend npm run api-token -- create-bot claude@tudominio.com "Claude"
+# 2. generar un token para ese usuario (se imprime una sola vez)
+docker compose exec backend npm run api-token -- create claude@tudominio.com "MCP local"
+# 3. listar tokens (prefijo, nombre, usuario, creación, último uso, revocado)
+docker compose exec backend npm run api-token -- list
+# 4. revocar por prefijo (los primeros 12 caracteres, p. ej. acu_AbCd1234)
+docker compose exec backend npm run api-token -- revoke acu_AbCd1234
+```
+
+Los bots no reciben correos, avisos push ni resúmenes, no cuentan como revisores de publicaciones (ni por defecto ni si se les indica), no participan en la disponibilidad de citas y no pueden iniciar sesión con contraseña. Sí aparecen en el listado de usuarios.
+
 ## Roles
 
 - **Administrador** y **Usuario**: acceso completo a la app (el administrador además gestiona usuarios, tipos, contactos y logs).

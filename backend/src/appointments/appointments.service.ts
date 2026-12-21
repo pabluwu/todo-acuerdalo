@@ -109,7 +109,7 @@ export class AppointmentsService {
     const { from, to } = windowBounds(now, this.cfg);
     const [activeUsers, events, taken] = await Promise.all([
       // Marketing no atiende citas: ni participa en ellas ni su agenda bloquea horarios
-      this.users.find({ where: { isActive: true, role: Not('marketing') } }),
+      this.users.find({ where: { isActive: true, isBot: false, role: Not('marketing') } }),
       this.events
         .createQueryBuilder('e')
         .leftJoinAndSelect('e.participants', 'p')

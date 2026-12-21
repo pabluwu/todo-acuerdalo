@@ -22,6 +22,10 @@ export class User {
   @Column({ name: 'is_active', type: 'boolean', default: false })
   isActive!: boolean;
 
+  /** Usuario bot (p. ej. Claude vía MCP): no recibe notificaciones ni cuenta como revisor. */
+  @Column({ name: 'is_bot', type: 'boolean', default: false })
+  isBot!: boolean;
+
   @Column({ name: 'copy_emails', type: 'text', array: true, default: '{}' })
   copyEmails!: string[];
 

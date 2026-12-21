@@ -75,7 +75,7 @@ describe('AppointmentsService.createPublic', () => {
   it('excluye a Marketing de los participantes y de la disponibilidad', async () => {
     const { svc, users } = setup();
     await svc.createPublic(dto(), NOW);
-    expect(users.find).toHaveBeenCalledWith({ where: { isActive: true, role: Not('marketing') } });
+    expect(users.find).toHaveBeenCalledWith({ where: { isActive: true, isBot: false, role: Not('marketing') } });
   });
 
   it('409 si el bloque ya lo ocupa otra cita activa', async () => {

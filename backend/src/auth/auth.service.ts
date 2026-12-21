@@ -42,7 +42,8 @@ export class AuthService {
   async login(dto: LoginDto, ip?: string) {
     const email = dto.email.trim().toLowerCase();
     const user = await this.users.findOne({ where: { email } });
-    const ok = user ? await bcrypt.compare(dto.password, user.passwordHash) : false;
+    // los bots solo entran con token de API, nunca con contraseña
+    const ok = user && !user.isBot ? await bcrypt.compare(dto.password, user.passwordHash) : false;
     if (!user || !ok) {
       await this.audit.log({ id: user?.id ?? null, email, ip }, 'auth.login_failed', 'user', user?.id ?? null, null, { reason: 'credenciales' });
       throw new UnauthorizedException('Correo o contraseña incorrectos');
@@ -61,7 +62,7 @@ export class AuthService {
     const message = 'Si el correo está registrado, te enviamos un enlace';
     const email = rawEmail.trim().toLowerCase();
     const user = await this.users.findOne({ where: { email } });
-    if (!user || !user.isActive) return { message };
+    if (!user || !user.isActive || user.isBot) return { message };
     // un solo enlace vigente por usuario
     await this.resetTokens.update({ userId: user.id, usedAt: IsNull() }, { usedAt: new Date() });
     const token = randomBytes(32).toString('base64url');
@@ -80,7 +81,7 @@ export class AuthService {
     });
     if (!row) throw new BadRequestException('El enlace no es válido o expiró');
     const user = row.user;
-    if (!user.isActive) throw new ForbiddenException('Tu cuenta aún no ha sido aprobada por un administrador');
+    if (!user.isActive || user.isBot) throw new ForbiddenException('Tu cuenta aún no ha sido aprobada por un administrador');
     user.passwordHash = await bcrypt.hash(password, 10);
     await this.users.save(user);
     row.usedAt = new Date();

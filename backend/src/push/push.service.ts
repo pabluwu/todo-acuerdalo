@@ -64,7 +64,7 @@ export class PushService {
     try {
       const ids = [...new Set(userIds)];
       if (ids.length === 0) return;
-      const rows = await this.subs.find({ where: { userId: In(ids), user: { isActive: true } } });
+      const rows = await this.subs.find({ where: { userId: In(ids), user: { isActive: true, isBot: false } } });
       const body = JSON.stringify(payload);
       await Promise.all(rows.map(async (s) => {
         try {

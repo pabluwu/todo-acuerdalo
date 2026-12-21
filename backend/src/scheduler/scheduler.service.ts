@@ -56,7 +56,7 @@ export class SchedulerService implements OnModuleInit {
   async runWeeklySummary(now = new Date()) {
     const timeZone = this.config.get('APP_TIMEZONE', 'America/Santiago');
     const bounds = weekBounds(now, timeZone);
-    const users = await this.users.find({ where: { isActive: true }, order: { name: 'ASC' } });
+    const users = await this.users.find({ where: { isActive: true, isBot: false }, order: { name: 'ASC' } });
     const tasks = await this.tasks
       .createQueryBuilder('task')
       .leftJoinAndSelect('task.assignees', 'assignee')

@@ -122,7 +122,9 @@ export class NotificationsService {
 
   /** Envía al usuario y, en copia (CC), a los correos que él o un admin configuró. */
   private async sendTo(u: Pick<U, 'id' | 'email'>, subject: string, html: string, invite?: CalendarInvite) {
-    const row = await this.users.findOne({ where: { id: u.id }, select: { id: true, copyEmails: true } });
+    const row = await this.users.findOne({ where: { id: u.id }, select: { id: true, copyEmails: true, isBot: true } });
+    // punto único de envío a usuarios: los bots nunca reciben correos (ni invitaciones, ni alertas)
+    if (row?.isBot) return false;
     return this.mail.send(u.email, subject, html, invite, row?.copyEmails ?? []);
   }
 
@@ -192,7 +194,7 @@ export class NotificationsService {
   @OnEvent('task.changed', { async: true })
   async onChanged(e: TaskChangedEvent) {
     try {
-      const admins = await this.users.find({ where: { role: 'admin', isActive: true } });
+      const admins = await this.users.find({ where: { role: 'admin', isActive: true, isBot: false } });
       const recipients = computeRecipients(e.task.assignees, admins, e.excludeUserIds ?? []);
       const { subject, html } = changedEmail(this.appUrl, e.task, e.actor.name, e.changes);
       void this.push.sendToUsers(recipients.map((u) => u.id), {
@@ -356,7 +358,7 @@ export class NotificationsService {
       }
       // todo el equipo, incluido quien aceptó, se entera de que la cita quedó confirmada
       const actorName = e.actor?.name ?? 'Alguien del equipo';
-      const team = await this.users.find({ where: { isActive: true, role: Not('marketing') } });
+      const team = await this.users.find({ where: { isActive: true, isBot: false, role: Not('marketing') } });
       if (team.length === 0) return;
       const { subject, html } = appointmentAcceptedTeamEmail(this.appUrl, info, actorName);
       void this.push.sendToUsers(team.map((u) => u.id), {
@@ -428,7 +430,7 @@ export class NotificationsService {
     try {
       const ids = [...new Set(e.recipientIds)].filter((id) => id !== e.actor.id);
       if (ids.length === 0) return;
-      const recipients = await this.users.find({ where: { id: In(ids), isActive: true } });
+      const recipients = await this.users.find({ where: { id: In(ids), isActive: true, isBot: false } });
       if (recipients.length === 0) return;
       const { subject, html } = publicationEmail(this.appUrl, kind, e.publication, e.actor.name, e.detail);
       void this.push.sendToUsers(recipients.map((u) => u.id), { ...push, url: `/publicaciones/${e.publication.id}` });
